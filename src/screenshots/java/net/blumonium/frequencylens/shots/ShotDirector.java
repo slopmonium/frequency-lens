@@ -1,0 +1,424 @@
+package net.blumonium.frequencylens.shots;
+
+import com.buuz135.functionalstorage.block.tile.EnderDrawerTile;
+import com.mojang.logging.LogUtils;
+import net.blumonium.frequencylens.FrequencyLens;
+import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.MouseHandler;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DirectionProperty;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.inventory.CraftingMenu;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.registries.ForgeRegistries;
+import org.slf4j.Logger;
+
+import java.lang.reflect.Field;
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.UUID;
+import java.util.function.BooleanSupplier;
+
+/**
+ * Development-only harness: creates a world, builds a scene full of Ender Drawers, uses the
+ * Frequency Lens through the real client interaction path, and saves screenshots.
+ * Only active when the {@code frequencylens.shots} system property is set.
+ */
+@Mod("frequencylens_shots")
+public final class ShotDirector {
+    private static final Logger LOG = LogUtils.getLogger();
+    private static final String WORLD = "frequency_lens_demo";
+    private static final long SEED = 8675309L;
+
+    private final Deque<Step> steps = new ArrayDeque<>();
+    private long stepStarted = -1;
+
+    /** Scene anchor (player standing position) in world coordinates. */
+    private BlockPos anchor;
+    private BlockPos clicked;
+    private BlockPos craftingTable;
+
+    public ShotDirector() {
+        if (!Boolean.getBoolean("frequencylens.shots")) {
+            return;
+        }
+        MinecraftForge.EVENT_BUS.addListener(this::onClientTick);
+        plan();
+    }
+
+    private record Step(String name, long minDelayMs, BooleanSupplier action) {
+    }
+
+    private void step(String name, long minDelayMs, Runnable action) {
+        steps.add(new Step(name, minDelayMs, () -> {
+            action.run();
+            return true;
+        }));
+    }
+
+    private void waitUntil(String name, long minDelayMs, BooleanSupplier condition) {
+        steps.add(new Step(name, minDelayMs, condition));
+    }
+
+    private void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || steps.isEmpty()) {
+            return;
+        }
+        long now = Util.getMillis();
+        if (stepStarted < 0) {
+            stepStarted = now;
+        }
+        Step current = steps.peek();
+        if (now - stepStarted < current.minDelayMs()) {
+            return;
+        }
+        boolean done;
+        try {
+            done = current.action().getAsBoolean();
+        } catch (Throwable t) {
+            LOG.error("[shots] step '{}' failed", current.name(), t);
+            done = true;
+        }
+        if (done) {
+            LOG.info("[shots] completed step '{}'", current.name());
+            steps.poll();
+            stepStarted = -1;
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------
+
+    private void plan() {
+        Minecraft mc = Minecraft.getInstance();
+
+        waitUntil("title screen", 1000, () -> mc.screen instanceof TitleScreen);
+        step("create world", 500, this::createWorld);
+        waitUntil("joined world", 1000, () -> mc.level != null && mc.player != null && mc.screen == null
+                && mc.getSingleplayerServer() != null);
+        step("build scene", 4000, this::buildScene);
+        step("aim at scene", 3000, () -> look(anchor, 0.0F, 22.0F));
+        step("clear toasts", 25000, () -> mc.getToasts().clear());
+        step("shot: before", 1500, () -> shot("01_before.png"));
+        step("link lens to drawer", 500, this::useLens);
+        step("shot: linked", 1500, () -> shot("02_linked_holding_lens.png"));
+        step("fly up", 1500, () -> teleport(anchor.offset(0, 22, -8), 0.0F, 48.0F));
+        step("shot: overview linked", 9000, () -> shot("03_overview_linked_frequency.png"));
+        step("open lens menu", 500, () -> mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND));
+        step("park mouse", 1500, () -> setMouse(mc.mouseHandler, 0, 0));
+        step("shot: menu empty", 800, () -> shot("04_menu_empty.png"));
+        step("pick up diamonds", 500, () -> click(1));
+        step("click phantom slot", 400, () -> click(0));
+        step("put diamonds back", 400, () -> click(1));
+        step("shot: menu searching", 50, () -> shot("05_menu_searching.png"));
+        step("shot: menu result", 2500, () -> shot("06_menu_result.png"));
+        step("close menu", 500, () -> mc.player.closeContainer());
+        step("shot: overview both", 2500, () -> shot("07_overview_frequency_and_item_search.png"));
+        step("select empty hand", 300, () -> mc.player.getInventory().selected = 1);
+        step("shot: empty hand", 1500, () -> shot("08_overview_empty_hand_item_search_only.png"));
+        step("back to ground", 300, () -> {
+            mc.player.getInventory().selected = 0;
+            teleport(anchor, 0.0F, 18.0F);
+        });
+        step("shot: ground both", 6000, () -> shot("09_ground_level_both.png"));
+        step("open crafting", 500, this::openCraftingWithRecipe);
+        step("park mouse 2", 2500, () -> setMouse(mc.mouseHandler, 0, 0));
+        step("shot: recipe", 1500, () -> shot("10_crafting_recipe.png"));
+        step("hover lens", 500, this::hoverHotbarLens);
+        step("shot: tooltip", 1500, () -> shot("11_tooltip.png"));
+        // --- behaviour checks (logged, no screenshots) ---
+        step("close crafting", 1000, () -> mc.player.closeContainer());
+        step("check: reopen lens menu", 800, () -> mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND));
+        step("check: clear with empty hand", 1500, () -> click(0));
+        step("verify cleared", 1500, () -> verify("empty-hand click clears filter + item highlights",
+                lensFilter().isEmpty() && net.blumonium.frequencylens.client.HighlightState.get(
+                        net.blumonium.frequencylens.network.HighlightChannel.ITEM_SEARCH).status()
+                        == net.blumonium.frequencylens.client.HighlightState.Status.NONE));
+        step("check: shift-click diamonds", 300, () -> mc.gameMode.handleInventoryMouseClick(
+                mc.player.containerMenu.containerId, 1, 0, net.minecraft.world.inventory.ClickType.QUICK_MOVE, mc.player));
+        step("verify shift-click", 1500, () -> verify("shift-click copies item into phantom slot without moving it",
+                lensFilter().is(Items.DIAMOND) && mc.player.getInventory().getItem(9).getCount() == 5));
+        step("check: number-key swap onto lens slot", 300, () -> mc.gameMode.handleInventoryMouseClick(
+                mc.player.containerMenu.containerId, 2, 0, net.minecraft.world.inventory.ClickType.SWAP, mc.player));
+        step("verify locked", 800, () -> verify("number-key swap cannot move the open lens",
+                mc.player.getInventory().getItem(0).is(FrequencyLens.FREQUENCY_LENS.get())));
+        step("verify search re-ran", 2500, () -> verify("item search active after shift-click",
+                net.blumonium.frequencylens.client.HighlightState.get(
+                        net.blumonium.frequencylens.network.HighlightChannel.ITEM_SEARCH).positions().size() == 6));
+        step("quit", 1500, mc::stop);
+    }
+
+    private void createWorld() {
+        Minecraft mc = Minecraft.getInstance();
+        GameRules rules = new GameRules();
+        rules.getRule(GameRules.RULE_DAYLIGHT).set(false, null);
+        rules.getRule(GameRules.RULE_WEATHER_CYCLE).set(false, null);
+        rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, null);
+        LevelSettings settings = new LevelSettings(WORLD, GameType.CREATIVE, false, Difficulty.PEACEFUL, true,
+                rules, WorldDataConfiguration.DEFAULT);
+        mc.createWorldOpenFlows().createFreshLevel(WORLD, settings, new WorldOptions(SEED, false, false),
+                WorldPresets::createNormalWorldDimensions);
+    }
+
+    private void buildScene() {
+        Minecraft mc = Minecraft.getInstance();
+        ServerPlayer player = mc.getSingleplayerServer().getPlayerList().getPlayers().get(0);
+        ServerLevel level = player.serverLevel();
+        mc.getSingleplayerServer().executeBlocking(() -> {
+            level.setDayTime(6000);
+            level.setWeatherParameters(100000, 0, false, false);
+
+            BlockPos spawn = player.blockPosition();
+            anchor = surface(level, spawn.getX(), spawn.getZ());
+
+            String linked = UUID.randomUUID().toString();
+            String decoy = UUID.randomUUID().toString();
+
+            // Clear a small viewing area in front of the player so nothing blocks the first drawer.
+            for (int x = -3; x <= 3; x++) {
+                for (int z = -1; z <= 4; z++) {
+                    BlockPos ground = surface(level, anchor.getX() + x, anchor.getZ() + z);
+                    for (int y = 0; y < 8; y++) {
+                        level.setBlock(ground.above(y), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+                    }
+                }
+            }
+
+            // Drawer you click (on the surface, facing the player).
+            clicked = placeDrawerAtSurface(level, 0, 3, 0, linked);
+            // Decoy right next to it on a different frequency: must NOT be highlighted.
+            placeDrawerAtSurface(level, 2, 3, 0, decoy);
+            placeDrawerAtSurface(level, -2, 3, 0, decoy);
+
+            // Linked drawers hidden in the level geometry.
+            placeDrawerAtSurface(level, 6, 12, -5, linked);    // buried
+            placeDrawerAtSurface(level, -7, 18, -8, linked);   // buried deeper
+            placeDrawerAtSurface(level, 3, 25, -14, linked);   // deep underground
+            placeDrawerAtSurface(level, 12, 30, -3, linked);   // buried, further away
+            placeDrawerAtSurface(level, -16, 34, 0, linked);   // on the surface, far away
+            placeDrawerAtSurface(level, 18, 44, -6, linked);   // far and underground
+
+            // A sealed stone hut with a linked drawer inside it.
+            BlockPos hutBase = surface(level, anchor.getX() - 7, anchor.getZ() + 8);
+            for (int x = -2; x <= 2; x++) {
+                for (int z = -2; z <= 2; z++) {
+                    for (int y = 0; y <= 4; y++) {
+                        boolean shell = Math.abs(x) == 2 || Math.abs(z) == 2 || y == 0 || y == 4;
+                        level.setBlock(hutBase.offset(x, y, z),
+                                shell ? Blocks.STONE_BRICKS.defaultBlockState() : Blocks.AIR.defaultBlockState(),
+                                Block.UPDATE_ALL);
+                    }
+                }
+            }
+            placeDrawer(level, hutBase.above(), linked);
+
+            // A drawer on top of a stone pillar.
+            BlockPos pillar = surface(level, anchor.getX() + 8, anchor.getZ() + 9);
+            for (int y = 0; y < 5; y++) {
+                level.setBlock(pillar.above(y), Blocks.POLISHED_DEEPSLATE.defaultBlockState(), Block.UPDATE_ALL);
+            }
+            placeDrawer(level, pillar.above(5), linked);
+
+            // Decoys underground (same scene, different frequency).
+            placeDrawerAtSurface(level, -3, 14, -4, decoy);
+            placeDrawerAtSurface(level, 9, 20, -6, decoy);
+
+            // A third frequency that also holds diamonds, and a fourth that holds gold.
+            String moreDiamonds = UUID.randomUUID().toString();
+            String gold = UUID.randomUUID().toString();
+            BlockPos diamondsC = placeDrawerAtSurface(level, -11, 22, -3, moreDiamonds);
+            placeDrawerAtSurface(level, 14, 13, -2, moreDiamonds);
+            BlockPos goldD = placeDrawerAtSurface(level, 4, 16, -3, gold);
+            if (level.getBlockEntity(diamondsC) instanceof EnderDrawerTile tile) {
+                tile.getStorage().insertItem(0, new ItemStack(Items.DIAMOND, 12), false);
+            }
+            if (level.getBlockEntity(goldD) instanceof EnderDrawerTile tile) {
+                tile.getStorage().insertItem(0, new ItemStack(Items.GOLD_INGOT, 32), false);
+            }
+
+            // Put something in each shared inventory so the linked drawers visibly match.
+            if (level.getBlockEntity(clicked) instanceof EnderDrawerTile tile) {
+                tile.getStorage().insertItem(0, new ItemStack(Items.ENDER_PEARL, 64), false);
+            }
+            BlockPos decoyPos = clicked.offset(2, 0, 0);
+            if (level.getBlockEntity(decoyPos) instanceof EnderDrawerTile tile) {
+                tile.getStorage().insertItem(0, new ItemStack(Items.DIAMOND, 64), false);
+            }
+
+            player.getInventory().setItem(0, new ItemStack(FrequencyLens.FREQUENCY_LENS.get()));
+            player.getInventory().setItem(9, new ItemStack(Items.DIAMOND, 5));
+            player.getInventory().selected = 0;
+            player.getAbilities().flying = true;
+            player.onUpdateAbilities();
+            player.teleportTo(level, anchor.getX() + 0.5, anchor.getY(), anchor.getZ() + 0.5, 0.0F, 22.0F);
+            LOG.info("[shots] scene anchor {} clicked drawer {}", anchor, clicked);
+        });
+    }
+
+    private BlockPos surface(ServerLevel level, int x, int z) {
+        level.getChunk(x >> 4, z >> 4);
+        return new BlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
+    }
+
+    private BlockPos placeDrawerAtSurface(ServerLevel level, int dx, int dz, int dy, String frequency) {
+        BlockPos pos = surface(level, anchor.getX() + dx, anchor.getZ() + dz).above(dy);
+        if (dy >= 0) {
+            // Make sure nothing (e.g. a tree trunk) sits in the drawer's spot.
+            level.setBlock(pos.above(), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+        }
+        return placeDrawer(level, pos, frequency);
+    }
+
+    private BlockPos placeDrawer(ServerLevel level, BlockPos pos, String frequency) {
+        Block block = ForgeRegistries.BLOCKS.getValue(FrequencyLens.id("functionalstorage", "ender_drawer"));
+        BlockState state = facing(block.defaultBlockState(), Direction.NORTH);
+        level.setBlock(pos, state, Block.UPDATE_ALL);
+        if (level.getBlockEntity(pos) instanceof EnderDrawerTile tile) {
+            tile.setFrequency(frequency);
+            tile.setChanged();
+        } else {
+            LOG.warn("[shots] no EnderDrawerTile at {}", pos);
+        }
+        return pos;
+    }
+
+    private static BlockState facing(BlockState state, Direction direction) {
+        for (Property<?> property : state.getProperties()) {
+            if (property instanceof DirectionProperty dir && dir.getPossibleValues().contains(direction)) {
+                state = state.setValue(dir, direction);
+            }
+        }
+        return state;
+    }
+
+    private void teleport(BlockPos pos, float yaw, float pitch) {
+        Minecraft mc = Minecraft.getInstance();
+        mc.getSingleplayerServer().executeBlocking(() -> {
+            ServerPlayer player = mc.getSingleplayerServer().getPlayerList().getPlayers().get(0);
+            player.teleportTo(player.serverLevel(), pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, yaw, pitch);
+        });
+        look(pos, yaw, pitch);
+    }
+
+    private void look(BlockPos ignored, float yaw, float pitch) {
+        Minecraft mc = Minecraft.getInstance();
+        mc.player.setYRot(yaw);
+        mc.player.setXRot(pitch);
+        mc.player.yRotO = yaw;
+        mc.player.xRotO = pitch;
+    }
+
+    private void useLens() {
+        Minecraft mc = Minecraft.getInstance();
+        Vec3 hit = new Vec3(clicked.getX() + 0.5, clicked.getY() + 0.5, clicked.getZ());
+        BlockHitResult result = new BlockHitResult(hit, Direction.NORTH, clicked, false);
+        var interaction = mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, result);
+        if (interaction.shouldSwing()) {
+            mc.player.swing(InteractionHand.MAIN_HAND);
+        }
+        LOG.info("[shots] useItemOn result: {}", interaction);
+    }
+
+    private ItemStack lensFilter() {
+        ItemStack lens = Minecraft.getInstance().getSingleplayerServer().getPlayerList().getPlayers().get(0)
+                .getInventory().getItem(0);
+        return net.blumonium.frequencylens.item.LensData.getFilter(lens);
+    }
+
+    private void verify(String name, boolean ok) {
+        LOG.info("[shots] CHECK {}: {}", ok ? "PASS" : "FAIL", name);
+    }
+
+    private void click(int slot) {
+        Minecraft mc = Minecraft.getInstance();
+        mc.gameMode.handleInventoryMouseClick(mc.player.containerMenu.containerId, slot, 0,
+                net.minecraft.world.inventory.ClickType.PICKUP, mc.player);
+    }
+
+    private void openCraftingWithRecipe() {
+        Minecraft mc = Minecraft.getInstance();
+        // Stand in front of a crafting table, open it and lay out the recipe in the grid.
+        mc.getSingleplayerServer().executeBlocking(() -> {
+            ServerPlayer player = mc.getSingleplayerServer().getPlayerList().getPlayers().get(0);
+            ServerLevel level = player.serverLevel();
+            craftingTable = anchor.offset(0, 0, -2);
+            level.setBlock(craftingTable, Blocks.CRAFTING_TABLE.defaultBlockState(), Block.UPDATE_ALL);
+            player.teleportTo(level, anchor.getX() + 0.5, anchor.getY(), anchor.getZ() + 0.5, 180.0F, 30.0F);
+            player.openMenu(Blocks.CRAFTING_TABLE.defaultBlockState().getMenuProvider(level, craftingTable));
+            if (player.containerMenu instanceof CraftingMenu menu) {
+                ItemStack pane = new ItemStack(Items.GLASS_PANE);
+                ItemStack eye = new ItemStack(Items.ENDER_EYE);
+                ItemStack stick = new ItemStack(Items.STICK);
+                // Grid slots are 1..9 (slot 0 is the result).
+                ItemStack[] grid = {
+                        ItemStack.EMPTY, pane, ItemStack.EMPTY,
+                        pane, eye, pane,
+                        stick, ItemStack.EMPTY, ItemStack.EMPTY};
+                for (int i = 0; i < 9; i++) {
+                    menu.getSlot(1 + i).set(grid[i].copy());
+                }
+                menu.broadcastChanges();
+            }
+        });
+    }
+
+    private void hoverHotbarLens() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.screen == null) {
+            LOG.warn("[shots] crafting screen did not open");
+            return;
+        }
+        int guiW = mc.getWindow().getGuiScaledWidth();
+        int guiH = mc.getWindow().getGuiScaledHeight();
+        int left = (guiW - 176) / 2;
+        int top = (guiH - 166) / 2;
+        // First hotbar slot is at (8, 142) in the crafting screen; aim at its centre.
+        double guiX = left + 8 + 8;
+        double guiY = top + 142 + 8;
+        double scale = mc.getWindow().getGuiScale();
+        setMouse(mc.mouseHandler, guiX * scale, guiY * scale);
+    }
+
+    private static void setMouse(MouseHandler handler, double x, double y) {
+        try {
+            Field fx = MouseHandler.class.getDeclaredField("xpos");
+            Field fy = MouseHandler.class.getDeclaredField("ypos");
+            fx.setAccessible(true);
+            fy.setAccessible(true);
+            fx.setDouble(handler, x);
+            fy.setDouble(handler, y);
+        } catch (ReflectiveOperationException e) {
+            LOG.warn("[shots] could not move mouse", e);
+        }
+    }
+
+    private void shot(String name) {
+        Minecraft mc = Minecraft.getInstance();
+        Screenshot.grab(mc.gameDirectory, name, mc.getMainRenderTarget(),
+                message -> LOG.info("[shots] {}", message.getString()));
+    }
+}

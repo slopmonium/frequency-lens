@@ -1,0 +1,41 @@
+package net.blumonium.frequencylens.network;
+
+import net.blumonium.frequencylens.FrequencyLens;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.network.NetworkDirection;
+import net.minecraftforge.network.NetworkRegistry;
+import net.minecraftforge.network.PacketDistributor;
+import net.minecraftforge.network.simple.SimpleChannel;
+
+import java.util.Optional;
+
+public final class LensNetwork {
+    private static final String PROTOCOL = "1";
+
+    public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
+            FrequencyLens.id("main"),
+            () -> PROTOCOL,
+            PROTOCOL::equals,
+            PROTOCOL::equals);
+
+    private static boolean registered;
+
+    private LensNetwork() {
+    }
+
+    public static void register() {
+        if (registered) {
+            return;
+        }
+        registered = true;
+        CHANNEL.registerMessage(0, HighlightDrawersPacket.class,
+                HighlightDrawersPacket::encode,
+                HighlightDrawersPacket::decode,
+                HighlightDrawersPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+    }
+
+    public static void sendTo(ServerPlayer player, Object packet) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+    }
+}

@@ -1,0 +1,21 @@
+{
+  "item.frequencylens.frequency_lens": "Frequency Lens",
+  "item.frequencylens.frequency_lens.tooltip.linked": "Linked frequency: %s",
+  "item.frequencylens.frequency_lens.tooltip.unlinked": "Use on an Ender Drawer to link its frequency",
+  "item.frequencylens.frequency_lens.tooltip.filter": "Searching for: %s",
+  "item.frequencylens.frequency_lens.tooltip.open": "Use in the air to choose an item to search for",
+  "item.frequencylens.frequency_lens.tooltip.unlink": "Sneak + use in the air to unlink",
+  "container.frequencylens.frequency_lens": "Frequency Lens",
+  "gui.frequencylens.insert": "Insert an item to search",
+  "gui.frequencylens.searching": "Searching%s",
+  "gui.frequencylens.found": "%s drawers, %s frequencies",
+  "gui.frequencylens.not_found": "Not in any nearby drawer",
+  "gui.frequencylens.linked": "Linked: %s",
+  "gui.frequencylens.unlinked": "No linked frequency",
+  "gui.frequencylens.filter_hint": "Click with an item to search for it",
+  "message.frequencylens.linked": "Frequency Lens linked to %s",
+  "message.frequencylens.unlinked": "Frequency Lens unlinked",
+  "message.frequencylens.search_found": "%s found in %s Ender Drawers on %s frequencies",
+  "message.frequencylens.search_none": "No nearby Ender Drawers contain %s",
+  "message.frequencylens.no_frequency": "This Ender Drawer has no frequency yet"
+}
