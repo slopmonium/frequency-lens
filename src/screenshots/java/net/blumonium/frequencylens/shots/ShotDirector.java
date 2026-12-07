@@ -92,6 +92,31 @@ public final class ShotDirector {
         steps.add(new Step(name, minDelayMs, condition));
     }
 
+    /**
+     * Waits until {@code condition} holds (or {@code timeoutMs} passes), then logs it as a check. Scans and
+     * server round-trips take longer while the dev client is busy, so checks wait for the result.
+     */
+    private void check(String name, long timeoutMs, BooleanSupplier condition) {
+        long[] start = {-1};
+        steps.add(new Step("check: " + name, 0, () -> {
+            long now = Util.getMillis();
+            if (start[0] < 0) {
+                start[0] = now;
+            }
+            boolean ok = condition.getAsBoolean();
+            if (!ok && now - start[0] < timeoutMs) {
+                return false;
+            }
+            verify(name + " (" + (now - start[0]) + " ms)", ok);
+            return true;
+        }));
+    }
+
+    /** EMI ignores drops while it is still loading recipes, which takes a while with GregTech installed. */
+    private void waitForEmi() {
+        waitUntil("emi loaded", 0, dev.emi.emi.runtime.EmiReloadManager::isLoaded);
+    }
+
     private void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END || steps.isEmpty()) {
             return;
@@ -192,71 +217,63 @@ public final class ShotDirector {
                 net.blumonium.frequencylens.client.HighlightState.get(
                         net.blumonium.frequencylens.network.HighlightChannel.SEARCH).targets().size() == 9));
         // --- EMI drag and drop: a real EMI drag of a gold ingot released over the phantom slot ---
+        waitForEmi();
         step("emi: start drag", 1000, this::startEmiDrag);
         step("shot: emi dragging", 1500, () -> shot("13_emi_dragging_onto_slot.png"));
         step("emi: release", 10, this::releaseEmiDrag);
-        step("verify emi filter", 1500, () -> verify("EMI drop sets the phantom slot (gold ingot)",
-                isItemFilter(Items.GOLD_INGOT) && mc.player.getInventory().countItem(Items.GOLD_INGOT) == 0));
-        step("verify emi search", 1500, () -> verify("EMI-set filter searches (1 gold drawer)",
-                visible(HighlightChannel.SEARCH) == 1));
+        check("EMI drop sets the phantom slot (gold ingot)", 5000,
+                () -> isItemFilter(Items.GOLD_INGOT) && mc.player.getInventory().countItem(Items.GOLD_INGOT) == 0);
+        check("EMI-set filter searches (1 gold drawer)", 15000, () -> visible(HighlightChannel.SEARCH) == 1);
         step("emi: park mouse", 10, () -> setMouse(mc.mouseHandler, 0, 0));
         step("shot: emi result", 800, () -> shot("14_emi_drop_result.png"));
         // --- source selector: skip Ender Item Links, then search them again ---
         step("sources: diamonds again", 300, () -> mc.gameMode.handleInventoryMouseClick(
                 mc.player.containerMenu.containerId, 1, 0, net.minecraft.world.inventory.ClickType.QUICK_MOVE, mc.player));
-        step("verify all sources", 2500, () -> verify("diamond search covers drawers and item links (9)",
-                visible(HighlightChannel.SEARCH) == 9));
+        check("diamond search covers drawers and item links (9)", 15000, () -> visible(HighlightChannel.SEARCH) == 9);
         step("sources: skip item links", 300, () -> lensScreen().toggleSource(SourceType.ENDER_ITEM_LINK));
         step("sources: hover toggle", 300, () -> hoverToggle(SourceType.ENDER_ITEM_LINK));
-        step("verify item links skipped", 2500, () -> {
-            verify("skipping Ender Item Links leaves only drawers (6)", visible(HighlightChannel.SEARCH) == 6);
-            verify("lens remembers skipped kind", (net.blumonium.frequencylens.item.LensData.enabledSources(serverLens())
-                    & SourceType.ENDER_ITEM_LINK.bit()) == 0);
-        });
+        check("skipping Ender Item Links leaves only drawers (6)", 15000, () -> visible(HighlightChannel.SEARCH) == 6);
+        check("lens remembers skipped kind", 5000, () -> (net.blumonium.frequencylens.item.LensData.enabledSources(
+                serverLens()) & SourceType.ENDER_ITEM_LINK.bit()) == 0);
         step("shot: item links skipped", 300, () -> shot("15_menu_item_links_skipped.png"));
         step("sources: search item links again", 300, () -> lensScreen().toggleSource(SourceType.ENDER_ITEM_LINK));
-        step("verify item links back", 2500, () -> verify("re-enabling Ender Item Links finds them again (9)",
-                visible(HighlightChannel.SEARCH) == 9));
+        check("re-enabling Ender Item Links finds them again (9)", 15000, () -> visible(HighlightChannel.SEARCH) == 9);
         // --- fluid search: right-click the phantom slot with a lava bucket ---
         step("fluid: pick up lava bucket", 300, () -> click(2));
         step("fluid: right-click phantom slot", 300, () -> mc.gameMode.handleInventoryMouseClick(
                 mc.player.containerMenu.containerId, 0, 1, net.minecraft.world.inventory.ClickType.PICKUP, mc.player));
         step("fluid: put bucket back", 300, () -> click(2));
         step("fluid: park mouse", 10, () -> setMouse(mc.mouseHandler, 0, 0));
-        step("verify fluid filter", 2500, () -> {
-            verify("right-click with a lava bucket sets a lava fluid filter (bucket kept)",
-                    isFluidFilter(Fluids.LAVA) && mc.player.getInventory().getItem(10).is(Items.LAVA_BUCKET));
-            verify("lava search finds the two white Ender Fluid Links", visible(HighlightChannel.SEARCH) == 2);
-        });
+        check("right-click with a lava bucket sets a lava fluid filter (bucket kept)", 5000,
+                () -> isFluidFilter(Fluids.LAVA) && mc.player.getInventory().getItem(10).is(Items.LAVA_BUCKET));
+        check("lava search finds the two white Ender Fluid Links", 15000, () -> visible(HighlightChannel.SEARCH) == 2);
         step("shot: fluid search", 300, () -> shot("16_menu_fluid_search.png"));
         step("fluid: skip fluid links", 300, () -> lensScreen().toggleSource(SourceType.ENDER_FLUID_LINK));
-        step("verify no fluid source", 2500, () -> verify("skipping Ender Fluid Links leaves nothing to search",
-                visible(HighlightChannel.SEARCH) == 0));
+        check("skipping Ender Fluid Links leaves nothing to search", 15000, () -> visible(HighlightChannel.SEARCH) == 0
+                && lensScreen().getMenu().getSources() == (SourceType.availableMask() & ~SourceType.ENDER_FLUID_LINK.bit()));
         step("shot: no fluid source", 300, () -> shot("17_menu_no_fluid_source.png"));
         step("fluid: search fluid links again", 300, () -> lensScreen().toggleSource(SourceType.ENDER_FLUID_LINK));
+        check("re-enabling Ender Fluid Links finds lava again (2)", 15000, () -> visible(HighlightChannel.SEARCH) == 2);
+        waitForEmi();
         // --- EMI fluid drag: water from EMI onto the slot ---
-        step("emi fluid: start drag", 2500, () -> startEmiDrag(dev.emi.emi.api.stack.EmiStack.of(Fluids.WATER)));
+        step("emi fluid: start drag", 500, () -> startEmiDrag(dev.emi.emi.api.stack.EmiStack.of(Fluids.WATER)));
         step("emi fluid: release", 500, this::releaseEmiDrag);
         step("emi fluid: park mouse", 10, () -> setMouse(mc.mouseHandler, 0, 0));
-        step("verify emi fluid", 2500, () -> {
-            verify("EMI fluid drop sets a water filter", isFluidFilter(Fluids.WATER));
-            verify("water search finds the blue Ender Fluid Link (1)", visible(HighlightChannel.SEARCH) == 1);
-        });
+        check("EMI fluid drop sets a water filter", 5000, () -> isFluidFilter(Fluids.WATER));
+        check("water search finds the blue Ender Fluid Link (1)", 15000, () -> isFluidFilter(Fluids.WATER)
+                && visible(HighlightChannel.SEARCH) == 1);
         step("shot: emi fluid result", 300, () -> shot("18_emi_fluid_drop.png"));
         // --- link the lens to a GregTech Ender Item Link cover ---
         step("gt: close menu", 300, () -> mc.player.closeContainer());
         step("gt: stand by hull", 1000, () -> teleport(anchor, 0.0F, 18.0F));
         step("gt: link lens to item link cover", 1500, this::useLensOnHull);
-        step("verify gt link", 2500, () -> {
-            String frequency = net.blumonium.frequencylens.item.LensData.getFrequency(serverLens());
-            verify("lens links to the cover's channel (" + frequency + ")",
-                    "gt_item:public:FFFFFFFF".equals(frequency));
-            verify("linked GregTech channel highlights its 3 Ender Item Link covers",
-                    visible(HighlightChannel.FREQUENCY) == 3);
-            verify("cover highlights are face plates, not whole blocks",
-                    net.blumonium.frequencylens.client.HighlightRenderer.visibleTargets(HighlightChannel.FREQUENCY)
-                            .stream().allMatch(t -> t.face() != null));
-        });
+        check("lens links to the cover's channel gt_item:public:FFFFFFFF", 5000, () -> "gt_item:public:FFFFFFFF"
+                .equals(net.blumonium.frequencylens.item.LensData.getFrequency(serverLens())));
+        check("linked GregTech channel highlights its 3 Ender Item Link covers", 15000,
+                () -> visible(HighlightChannel.FREQUENCY) == 3);
+        check("cover highlights are face plates, not whole blocks", 1000,
+                () -> net.blumonium.frequencylens.client.HighlightRenderer.visibleTargets(HighlightChannel.FREQUENCY)
+                        .stream().allMatch(t -> t.face() != null));
         step("shot: gt ground", 500, () -> shot("19_gt_links_ground.png"));
         step("gt: fly up", 300, () -> teleport(anchor.offset(0, 22, -8), 0.0F, 48.0F));
         step("shot: gt overview", 6000, () -> shot("20_gt_links_overview.png"));

@@ -43,7 +43,15 @@ final class GtScene {
 
     /** An LV super tank: fluid link covers need a block with a tank. */
     static void tank(ServerLevel level, BlockPos pos) {
-        place(level, pos, GTMachines.SUPER_TANK[1].defaultBlockState());
+        // Machines take no cover on their front, so face the tank away from the camera (north faces it).
+        net.minecraft.world.level.block.state.BlockState state = GTMachines.SUPER_TANK[1].defaultBlockState();
+        for (var property : state.getProperties()) {
+            if (property instanceof net.minecraft.world.level.block.state.properties.DirectionProperty dir
+                    && dir.getPossibleValues().contains(Direction.SOUTH)) {
+                state = state.setValue(dir, Direction.SOUTH);
+            }
+        }
+        place(level, pos, state);
     }
 
     private static void place(ServerLevel level, BlockPos pos, net.minecraft.world.level.block.state.BlockState state) {
