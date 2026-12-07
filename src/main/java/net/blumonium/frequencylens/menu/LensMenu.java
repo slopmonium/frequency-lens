@@ -5,7 +5,6 @@ import net.blumonium.frequencylens.item.LensData;
 import net.blumonium.frequencylens.scan.LensFilter;
 import net.blumonium.frequencylens.scan.ScanManager;
 import net.blumonium.frequencylens.scan.SourceType;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -18,6 +17,8 @@ import net.minecraft.world.inventory.DataSlot;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.material.Fluid;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.ForgeRegistry;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -37,7 +38,7 @@ public class LensMenu extends AbstractContainerMenu {
     private final InteractionHand hand;
     /** Shows an item filter. A fluid filter is shown by the screen from {@link #fluidId}. */
     private final SimpleContainer filter = new SimpleContainer(1);
-    /** Registry id of the fluid filter, or {@link #NO_FLUID}. Synced to the client like any data slot. */
+    /** Forge registry id of the fluid filter, or {@link #NO_FLUID}. Synced to the client like any data slot. */
     private final DataSlot fluidId = DataSlot.standalone();
     /** {@link SourceType} bit mask of the kinds searched; synced to the client. */
     private final DataSlot sources = DataSlot.standalone();
@@ -78,8 +79,8 @@ public class LensMenu extends AbstractContainerMenu {
     public LensFilter getFilter() {
         int fluid = fluidId.get();
         if (fluid != NO_FLUID) {
-            Fluid value = BuiltInRegistries.FLUID.byId(fluid);
-            return LensFilter.fluid(value);
+            Fluid value = fluidRegistry().getValue(fluid);
+            return value == null ? null : LensFilter.fluid(value);
         }
         return LensFilter.item(filter.getItem(0));
     }
@@ -198,6 +199,11 @@ public class LensMenu extends AbstractContainerMenu {
     private void showFilter(@Nullable LensFilter value) {
         filter.setItem(0, value == null ? ItemStack.EMPTY : value.displayItem());
         Fluid fluid = value == null ? null : value.asFluid();
-        fluidId.set(fluid == null ? NO_FLUID : BuiltInRegistries.FLUID.getId(fluid));
+        fluidId.set(fluid == null ? NO_FLUID : fluidRegistry().getID(fluid));
+    }
+
+    /** Fluid ids are network-synced by Forge, so the same id means the same fluid on both sides. */
+    private static ForgeRegistry<Fluid> fluidRegistry() {
+        return (ForgeRegistry<Fluid>) ForgeRegistries.FLUIDS;
     }
 }
