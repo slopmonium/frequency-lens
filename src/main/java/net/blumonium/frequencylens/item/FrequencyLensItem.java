@@ -1,7 +1,10 @@
 package net.blumonium.frequencylens.item;
 
-import com.buuz135.functionalstorage.block.tile.EnderDrawerTile;
 import net.blumonium.frequencylens.menu.LensMenu;
+import net.blumonium.frequencylens.scan.Frequencies;
+import net.blumonium.frequencylens.scan.LensFilter;
+import net.blumonium.frequencylens.scan.SourceProvider;
+import net.blumonium.frequencylens.scan.Sources;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -31,15 +34,17 @@ public class FrequencyLensItem extends Item {
     }
 
     /**
-     * Right-clicking an Ender Drawer links the lens to that drawer's frequency. This runs before the
-     * drawer's own click handling, which would otherwise try to insert the lens into the drawer.
+     * Right-clicking an ender storage (an Ender Drawer, or a block with an Ender Item/Fluid Link cover)
+     * links the lens to its frequency. This runs before the block's own click handling, which would
+     * otherwise try to insert the lens into the drawer or open the machine.
      */
     @Override
     public InteractionResult onItemUseFirst(ItemStack stack, UseOnContext context) {
         Level level = context.getLevel();
         BlockPos pos = context.getClickedPos();
         BlockEntity blockEntity = level.getBlockEntity(pos);
-        if (!(blockEntity instanceof EnderDrawerTile drawer)) {
+        SourceProvider provider = blockEntity == null ? null : Sources.linkable(blockEntity, context.getClickedFace());
+        if (provider == null) {
             return InteractionResult.PASS;
         }
         if (level.isClientSide) {
@@ -49,8 +54,8 @@ public class FrequencyLensItem extends Item {
             return InteractionResult.PASS;
         }
 
-        String frequency = drawer.getFrequency();
-        if (frequency == null || frequency.isEmpty()) {
+        String frequency = provider.frequencyAt(blockEntity, context.getClickedFace());
+        if (frequency == null) {
             player.displayClientMessage(
                     Component.translatable("message.frequencylens.no_frequency").withStyle(ChatFormatting.RED), true);
             return InteractionResult.CONSUME;
@@ -58,7 +63,7 @@ public class FrequencyLensItem extends Item {
 
         LensData.setFrequency(stack, frequency);
         player.displayClientMessage(Component.translatable("message.frequencylens.linked",
-                        Component.literal(LensData.shortFrequency(frequency)).withStyle(ChatFormatting.LIGHT_PURPLE))
+                        Frequencies.describe(frequency).withStyle(ChatFormatting.LIGHT_PURPLE))
                 .withStyle(ChatFormatting.AQUA), true);
         level.playSound(null, pos, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 1.0F, 1.4F);
         return InteractionResult.CONSUME;
@@ -90,16 +95,28 @@ public class FrequencyLensItem extends Item {
         String frequency = LensData.getFrequency(stack);
         if (frequency != null) {
             tooltip.add(Component.translatable("item.frequencylens.frequency_lens.tooltip.linked",
-                    Component.literal(LensData.shortFrequency(frequency)).withStyle(ChatFormatting.LIGHT_PURPLE))
+                    Frequencies.describe(frequency).withStyle(ChatFormatting.LIGHT_PURPLE))
                     .withStyle(ChatFormatting.GRAY));
         } else {
             tooltip.add(Component.translatable("item.frequencylens.frequency_lens.tooltip.unlinked")
                     .withStyle(ChatFormatting.GRAY));
         }
-        ItemStack filter = LensData.getFilter(stack);
-        if (!filter.isEmpty()) {
+        LensFilter filter = LensData.getFilter(stack);
+        if (filter != null) {
             tooltip.add(Component.translatable("item.frequencylens.frequency_lens.tooltip.filter",
-                    filter.getHoverName().copy().withStyle(ChatFormatting.GOLD)).withStyle(ChatFormatting.GRAY));
+                    filter.displayName().copy().withStyle(ChatFormatting.GOLD)).withStyle(ChatFormatting.GRAY));
+        }
+        int searched = LensData.enabledSources(stack);
+        List<Component> skipped = new java.util.ArrayList<>();
+        for (net.blumonium.frequencylens.scan.SourceType type : net.blumonium.frequencylens.scan.SourceType.available()) {
+            if ((searched & type.bit()) == 0) {
+                skipped.add(type.displayName());
+            }
+        }
+        if (!skipped.isEmpty()) {
+            tooltip.add(Component.translatable("item.frequencylens.frequency_lens.tooltip.skipping",
+                    net.minecraft.network.chat.ComponentUtils.formatList(skipped, Component.literal(", "))
+                            .copy().withStyle(ChatFormatting.RED)).withStyle(ChatFormatting.GRAY));
         }
         tooltip.add(Component.translatable("item.frequencylens.frequency_lens.tooltip.open")
                 .withStyle(ChatFormatting.DARK_GRAY));

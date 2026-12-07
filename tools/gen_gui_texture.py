@@ -2,7 +2,8 @@
 
 Usage: python3 tools/gen_gui_texture.py [output.png]
 
-The texture is 256x256; the panel occupies the top-left 176x90. The vanilla player-inventory
+The texture is 256x256; the panel occupies the top-left 176x114, and the source-toggle button sprites
+sit below it (see BUTTONS_V). The vanilla player-inventory
 section is drawn beneath it at runtime from Minecraft's own generic_54.png, so the panel's bottom
 edge is built to join it: open (no bottom border), and the outer outline plus the vanilla-style
 side bevel continue down into the inventory section.
@@ -13,7 +14,9 @@ import sys
 
 from PIL import Image
 
-W, H = 176, 90
+W, H = 176, 114
+TRAY_Y = 86                        # divider above the "Search in" row of source toggles
+BUTTONS_V = 128                    # sprites: 20x20 on, off, hover outline; 9x9 "skipped" cross
 SLOT_X, SLOT_Y = 79, 31            # 18x18 slot frame (item renders at +1,+1)
 CX, CY = SLOT_X + 9, SLOT_Y + 9    # lens centre
 
@@ -63,7 +66,7 @@ def main(out):
 
     # --- starfield specks ---------------------------------------------------------------------
     for _ in range(70):
-        x, y = rnd.randrange(5, W - 5), rnd.randrange(5, H - 6)
+        x, y = rnd.randrange(5, W - 5), rnd.randrange(5, TRAY_Y - 2)
         if math.hypot(x - CX, y - CY) < 26:
             continue
         c = rnd.choice([(150, 105, 210), (190, 150, 240), TEAL, (120, 80, 170)])
@@ -167,6 +170,51 @@ def main(out):
         px[x + 1, y] = GOLD
         px[x, y + 1] = GOLD
         px[x + 1, y + 1] = GOLD_LO
+
+    # --- tray for the source toggles: darker band under a dotted gold divider ---------------------
+    for y in range(TRAY_Y + 1, H - 4):
+        for x in range(5, W - 5):
+            r, g, b, _ = px[x, y]
+            px[x, y] = lerp((r, g, b), (14, 6, 24), 0.45) + (255,)
+    for x in range(8, W - 8):
+        px[x, TRAY_Y] = GOLD_LO if x % 3 else RIM_DARK
+    for (x, y) in [(6, TRAY_Y), (W - 7, TRAY_Y)]:
+        px[x, y] = GOLD_HI
+    # a few faint specks so the tray still reads as part of the starfield
+    for _ in range(10):
+        x, y = rnd.randrange(8, W - 8), rnd.randrange(TRAY_Y + 3, H - 6)
+        px[x, y] = (90, 60, 130, 255)
+
+    # --- source-toggle button sprites ---------------------------------------------------------
+    def button(u, fill_top, fill_bottom, light, dark):
+        for y in range(20):
+            for x in range(20):
+                edge = x in (0, 19) or y in (0, 19)
+                if edge:
+                    px[u + x, BUTTONS_V + y] = BLACK
+                    continue
+                if y == 1 or x == 1:
+                    px[u + x, BUTTONS_V + y] = light
+                elif y == 18 or x == 18:
+                    px[u + x, BUTTONS_V + y] = dark
+                else:
+                    px[u + x, BUTTONS_V + y] = lerp(fill_top, fill_bottom, (y - 2) / 15) + (255,)
+        for (x, y) in [(0, 0), (19, 0), (0, 19), (19, 19)]:
+            px[u + x, BUTTONS_V + y] = CLEAR
+
+    button(0, (60, 30, 96), (34, 16, 58), TEAL + (255,), (40, 110, 110, 255))      # searched
+    button(20, (30, 18, 44), (18, 10, 28), (70, 54, 92, 255), (22, 14, 32, 255))     # skipped
+    for i in range(20):                                                               # hover outline
+        for (x, y) in [(i, 0), (i, 19), (0, i), (19, i)]:
+            px[40 + x, BUTTONS_V + y] = GOLD_HI
+    for (x, y) in [(0, 0), (19, 0), (0, 19), (19, 19)]:
+        px[40 + x, BUTTONS_V + y] = CLEAR
+    RED, RED_DARK = (235, 70, 70, 255), (120, 20, 30, 255)                          # "skipped" cross
+    for i in range(9):
+        for (x, y) in [(i, i), (8 - i, i)]:
+            px[60 + x, BUTTONS_V + y] = RED
+            if x + 1 < 9:
+                px[60 + x + 1, BUTTONS_V + y] = RED_DARK if px[60 + x + 1, BUTTONS_V + y] != RED else RED
 
     # --- seam into the vanilla inventory section ---------------------------------------------
     # gold divider bar, then the last two rows switch to vanilla bevel colours so the side borders

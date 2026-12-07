@@ -1,27 +1,22 @@
 package net.blumonium.frequencylens.scan;
 
-import com.buuz135.functionalstorage.block.tile.EnderDrawerTile;
 import net.blumonium.frequencylens.FrequencyLens;
 import net.blumonium.frequencylens.LensConfig;
 import net.blumonium.frequencylens.item.LensData;
 import net.blumonium.frequencylens.network.HighlightChannel;
-import net.blumonium.frequencylens.network.HighlightDrawersPacket;
+import net.blumonium.frequencylens.network.HighlightPacket;
 import net.blumonium.frequencylens.network.LensNetwork;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.items.IItemHandler;
-import net.minecraftforge.registries.ForgeRegistries;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.EnumMap;
@@ -34,8 +29,9 @@ import java.util.function.Supplier;
 
 /**
  * Owns every running scan. While a player holds a lens (either hand), both highlight channels are kept
- * fresh: the linked frequency, and the item search for the lens's filter. A slice of each scan runs per
- * server tick, and results go to the client, which only draws them while a matching lens is held.
+ * fresh: the linked frequency, and the search for the lens's item or fluid filter over the storage kinds
+ * the lens has switched on. A slice of each scan runs per server tick, and results go to the client,
+ * which only draws them while a matching lens is held.
  */
 @Mod.EventBusSubscriber(modid = FrequencyLens.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class ScanManager {
@@ -44,13 +40,13 @@ public final class ScanManager {
     /** Per-player scan bookkeeping. */
     private static final class PlayerState {
         final EnumMap<HighlightChannel, ScanJob> jobs = new EnumMap<>(HighlightChannel.class);
-        /** Key (frequency or item id) of the scan currently being kept fresh. */
+        /** Key (frequency or search key) of the scan currently being kept fresh. */
         final EnumMap<HighlightChannel, String> activeKey = new EnumMap<>(HighlightChannel.class);
         /** Key the client was last told about, so "searching" is only sent for a new key. */
         final EnumMap<HighlightChannel, String> sentKey = new EnumMap<>(HighlightChannel.class);
         final EnumMap<HighlightChannel, Long> nextRefresh = new EnumMap<>(HighlightChannel.class);
-        /** Item whose search result was last announced in the action bar. */
-        @Nullable String announcedItem;
+        /** Search whose result was last announced in the action bar. */
+        @Nullable String announcedSearch;
 
         void reset(HighlightChannel channel) {
             jobs.remove(channel);
@@ -64,25 +60,19 @@ public final class ScanManager {
 
     // ---- public API ------------------------------------------------------------------------------
 
-    /** Called when the filter is (re)set in the menu: restart the search and announce its result. */
-    public static void startItemSearch(ServerPlayer player, ItemStack filter) {
+    /**
+     * Called when the lens's filter or searched kinds change in the menu: restart the search and announce
+     * its result. When there is nothing left to search for, tell the client to drop the old result.
+     */
+    public static void restartSearch(ServerPlayer player, boolean hasFilter) {
         PlayerState state = state(player);
-        state.reset(HighlightChannel.ITEM_SEARCH);
-        state.announcedItem = null;
-        // The next server tick sees the held lens's new filter and starts the scan.
-    }
-
-    /** Called when the filter is cleared in the menu. */
-    public static void clearItemSearch(ServerPlayer player) {
-        PlayerState state = state(player);
-        state.reset(HighlightChannel.ITEM_SEARCH);
-        state.sentKey.remove(HighlightChannel.ITEM_SEARCH);
-        state.announcedItem = null;
-        LensNetwork.sendTo(player, HighlightDrawersPacket.clear(HighlightChannel.ITEM_SEARCH));
-    }
-
-    public static String itemKey(Item item) {
-        return String.valueOf(ForgeRegistries.ITEMS.getKey(item));
+        state.reset(HighlightChannel.SEARCH);
+        state.announcedSearch = null;
+        if (!hasFilter) {
+            state.sentKey.remove(HighlightChannel.SEARCH);
+            LensNetwork.sendTo(player, HighlightPacket.clear(HighlightChannel.SEARCH));
+        }
+        // Otherwise the next server tick sees the held lens's new settings and starts the scan.
     }
 
     // ---- events ----------------------------------------------------------------------------------
@@ -101,12 +91,14 @@ public final class ScanManager {
             keepFresh(player, state, HighlightChannel.FREQUENCY, frequency, now,
                     () -> new ScanJob(HighlightChannel.FREQUENCY, frequency, player.level().dimension(),
                             player.blockPosition(), chunkRadius(player),
-                            (drawer, drawerFrequency) -> drawerFrequency.equals(frequency)));
+                            candidate -> candidate.frequency().equals(frequency)));
 
-            ItemStack filter = LensData.heldFilter(player);
-            String itemKey = filter.isEmpty() ? null : itemKey(filter.getItem());
-            keepFresh(player, state, HighlightChannel.ITEM_SEARCH, itemKey, now,
-                    () -> itemSearch(player, itemKey, filter.getItem()));
+            ItemStack lens = LensData.heldSearchLens(player);
+            LensFilter filter = lens.isEmpty() ? null : LensData.getFilter(lens);
+            int sources = lens.isEmpty() ? 0 : LensData.enabledSources(lens);
+            String searchKey = filter == null ? null : LensData.searchKey(filter, sources);
+            keepFresh(player, state, HighlightChannel.SEARCH, searchKey, now,
+                    () -> search(player, searchKey, filter, sources));
 
             runJobs(player, state, now);
         }
@@ -149,15 +141,18 @@ public final class ScanManager {
         state.activeKey.put(channel, heldKey);
         if (!Objects.equals(state.sentKey.get(channel), heldKey)) {
             state.sentKey.put(channel, heldKey);
-            LensNetwork.sendTo(player, HighlightDrawersPacket.searching(channel, heldKey));
+            LensNetwork.sendTo(player, HighlightPacket.searching(channel, heldKey));
         }
     }
 
-    private static ScanJob itemSearch(ServerPlayer player, String key, Item item) {
+    private static ScanJob search(ServerPlayer player, String key, LensFilter filter, int sources) {
+        // Storages on one frequency share their contents, so each frequency is only checked once per scan.
         Map<String, Boolean> cache = new HashMap<>();
-        return new ScanJob(HighlightChannel.ITEM_SEARCH, key, player.level().dimension(),
+        return new ScanJob(HighlightChannel.SEARCH, key, player.level().dimension(),
                 player.blockPosition(), chunkRadius(player),
-                (drawer, frequency) -> cache.computeIfAbsent(frequency, f -> contains(drawer, item)));
+                candidate -> (sources & candidate.type().bit()) != 0
+                        && candidate.type().canHold(filter.kind())
+                        && cache.computeIfAbsent(candidate.frequency(), f -> candidate.contents().test(filter)));
     }
 
     private static void runJobs(ServerPlayer player, PlayerState state, long now) {
@@ -179,38 +174,24 @@ public final class ScanManager {
             iterator.remove();
             LensNetwork.sendTo(player, job.result());
             state.nextRefresh.put(job.channel(), now + LensConfig.REFRESH_TICKS.get());
-            if (job.channel() == HighlightChannel.ITEM_SEARCH && !job.key().equals(state.announcedItem)) {
-                state.announcedItem = job.key();
-                announceItemSearch(player, job);
+            if (job.channel() == HighlightChannel.SEARCH && !job.key().equals(state.announcedSearch)) {
+                state.announcedSearch = job.key();
+                announceSearch(player, job);
             }
         }
     }
 
-    private static void announceItemSearch(ServerPlayer player, ScanJob job) {
-        ResourceLocation id = ResourceLocation.tryParse(job.key());
-        Item item = id == null ? null : ForgeRegistries.ITEMS.getValue(id);
-        Component name = item == null ? Component.literal(job.key()) : new ItemStack(item).getHoverName();
+    private static void announceSearch(ServerPlayer player, ScanJob job) {
+        String filterKey = job.key().substring(0, Math.max(0, job.key().lastIndexOf('@')));
+        LensFilter filter = LensFilter.parse(filterKey);
+        Component name = filter == null ? Component.literal(filterKey) : filter.displayName();
         Component message = job.foundCount() == 0
                 ? Component.translatable("message.frequencylens.search_none", name).withStyle(ChatFormatting.GRAY)
                 : Component.translatable("message.frequencylens.search_found", name,
-                        LensData.count("ender_drawers", job.foundCount()).withStyle(ChatFormatting.GOLD),
+                        LensData.count("places", job.foundCount()).withStyle(ChatFormatting.GOLD),
                         LensData.count("frequencies", job.frequencyCount()).withStyle(ChatFormatting.GOLD))
                         .withStyle(ChatFormatting.YELLOW);
         player.displayClientMessage(message, true);
-    }
-
-    private static boolean contains(EnderDrawerTile drawer, Item item) {
-        IItemHandler storage = drawer.getStorage();
-        if (storage == null) {
-            return false;
-        }
-        for (int slot = 0; slot < storage.getSlots(); slot++) {
-            ItemStack stack = storage.getStackInSlot(slot);
-            if (!stack.isEmpty() && stack.is(item)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static int chunkRadius(ServerPlayer player) {

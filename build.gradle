@@ -77,6 +77,35 @@ repositories {
         }
         filter { includeGroup 'maven.modrinth' }
     }
+    // GregTech CEu Modern, StarT fork (optional integration, dev only). Published by the StarT team.
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'StarT (Expandium)'
+                url = 'https://repo.expandium.net/snapshots'
+            }
+        }
+        filter { includeGroup 'com.gregtechceu.gtceu' }
+    }
+}
+
+configurations {
+    gtceuJar { transitive = false }
+}
+
+dependencies {
+    gtceuJar "com.gregtechceu.gtceu:gtceu-st-${minecraft_version}:${gtceu_start_version}"
+}
+
+// GregTech ships LDLib, Registrate and Configuration inside its jar (Forge jar-in-jar).
+def extractGtceuLibraries = tasks.register('extractGtceuLibraries', Sync) {
+    from({ zipTree(configurations.gtceuJar.singleFile) }) {
+        include 'META-INF/jarjar/*.jar'
+        exclude 'META-INF/jarjar/mixinextras-*'
+        eachFile { path = name }
+    }
+    includeEmptyDirs = false
+    into layout.buildDirectory.dir('gtceu-libraries')
 }
 
 dependencies {
@@ -85,6 +114,18 @@ dependencies {
     // EMI is optional: compile against it, and load it in development runs to test the integration.
     modCompileOnly "maven.modrinth:emi:${emi_version}"
     modRuntimeOnly "maven.modrinth:emi:${emi_version}"
+    // GregTech CEu Modern (StarT fork) is optional too: its Ender Item/Fluid Link covers are searched
+    // when it is installed. Dev only: compiled against and loaded in dev runs, never bundled or required.
+    // Its libraries (LDLib, Registrate, Configuration) ship inside its jar, so nothing transitive is needed.
+    modCompileOnly("com.gregtechceu.gtceu:gtceu-st-${minecraft_version}:${gtceu_start_version}") { transitive = false }
+    modRuntimeOnly("com.gregtechceu.gtceu:gtceu-st-${minecraft_version}:${gtceu_start_version}") { transitive = false }
+    // ...but javac still needs those bundled libraries to see GregTech's class hierarchy (covers implement
+    // LDLib interfaces). Compile against copies pulled out of GregTech's jar; at runtime Forge loads them
+    // from inside it.
+    def gtceuLibraries = fileTree(layout.buildDirectory.dir('gtceu-libraries')) { include '*.jar' }
+            .builtBy(extractGtceuLibraries)
+    compileOnly gtceuLibraries
+    screenshotsCompileOnly gtceuLibraries
 }
 
 var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {

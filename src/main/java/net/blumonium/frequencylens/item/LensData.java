@@ -1,17 +1,32 @@
 package net.blumonium.frequencylens.item;
 
 import net.blumonium.frequencylens.FrequencyLens;
+import net.blumonium.frequencylens.scan.Frequencies;
+import net.blumonium.frequencylens.scan.LensFilter;
+import net.blumonium.frequencylens.scan.SourceType;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
-/** Reads and writes the lens's stored state (linked frequency and filter item) in its NBT. */
+/**
+ * Reads and writes the lens's stored state in its NBT: the linked frequency, the search filter (an item
+ * or a fluid), and which storage kinds the search skips.
+ */
 public final class LensData {
     public static final String TAG_FREQUENCY = "Frequency";
+    /** Item filter, stored as an item stack (the format used before fluid filters existed). */
     public static final String TAG_FILTER = "Filter";
+    public static final String TAG_FLUID_FILTER = "FluidFilter";
+    /** Ids of the {@link SourceType}s switched off; anything not listed (including new kinds) is searched. */
+    public static final String TAG_DISABLED_SOURCES = "DisabledSources";
 
     private LensData() {
     }
@@ -20,14 +35,16 @@ public final class LensData {
         return stack.is(FrequencyLens.FREQUENCY_LENS.get());
     }
 
+    // ---- frequency -------------------------------------------------------------------------------
+
+    /** The linked frequency key (see {@link Frequencies}), or null. */
     @Nullable
     public static String getFrequency(ItemStack stack) {
         CompoundTag tag = stack.getTag();
         if (tag == null || !tag.contains(TAG_FREQUENCY, Tag.TAG_STRING)) {
             return null;
         }
-        String frequency = tag.getString(TAG_FREQUENCY);
-        return frequency.isEmpty() ? null : frequency;
+        return Frequencies.normalize(tag.getString(TAG_FREQUENCY));
     }
 
     public static void setFrequency(ItemStack stack, @Nullable String frequency) {
@@ -38,29 +55,88 @@ public final class LensData {
         }
     }
 
-    public static ItemStack getFilter(ItemStack stack) {
+    // ---- filter ----------------------------------------------------------------------------------
+
+    @Nullable
+    public static LensFilter getFilter(ItemStack stack) {
         CompoundTag tag = stack.getTag();
-        if (tag == null || !tag.contains(TAG_FILTER, Tag.TAG_COMPOUND)) {
-            return ItemStack.EMPTY;
+        if (tag == null) {
+            return null;
         }
-        return ItemStack.of(tag.getCompound(TAG_FILTER));
+        if (tag.contains(TAG_FLUID_FILTER, Tag.TAG_STRING)) {
+            ResourceLocation id = ResourceLocation.tryParse(tag.getString(TAG_FLUID_FILTER));
+            LensFilter filter = id == null ? null : new LensFilter(LensFilter.Kind.FLUID, id);
+            return filter != null && filter.isValid() ? filter : null;
+        }
+        if (tag.contains(TAG_FILTER, Tag.TAG_COMPOUND)) {
+            return LensFilter.item(ItemStack.of(tag.getCompound(TAG_FILTER)));
+        }
+        return null;
     }
 
-    public static void setFilter(ItemStack stack, ItemStack filter) {
-        if (filter.isEmpty()) {
-            stack.removeTagKey(TAG_FILTER);
+    /** Stores a filter (by type only, never NBT), or clears it when null. */
+    public static void setFilter(ItemStack stack, @Nullable LensFilter filter) {
+        stack.removeTagKey(TAG_FILTER);
+        stack.removeTagKey(TAG_FLUID_FILTER);
+        if (filter == null || !filter.isValid()) {
+            return;
+        }
+        if (filter.kind() == LensFilter.Kind.ITEM) {
+            stack.getOrCreateTag().put(TAG_FILTER, filter.displayItem().save(new CompoundTag()));
         } else {
-            stack.getOrCreateTag().put(TAG_FILTER, filterOf(filter).save(new CompoundTag()));
+            stack.getOrCreateTag().putString(TAG_FLUID_FILTER, filter.id().toString());
+        }
+    }
+
+    // ---- searched storage kinds ------------------------------------------------------------------
+
+    /** Bit mask ({@link SourceType#bit()}) of the installed kinds this lens searches. */
+    public static int enabledSources(ItemStack stack) {
+        int mask = SourceType.availableMask();
+        CompoundTag tag = stack.getTag();
+        if (tag != null && tag.contains(TAG_DISABLED_SOURCES, Tag.TAG_LIST)) {
+            ListTag disabled = tag.getList(TAG_DISABLED_SOURCES, Tag.TAG_STRING);
+            for (int i = 0; i < disabled.size(); i++) {
+                SourceType type = SourceType.byId(disabled.getString(i));
+                if (type != null) {
+                    mask &= ~type.bit();
+                }
+            }
+        }
+        return mask;
+    }
+
+    public static void setSourceEnabled(ItemStack stack, SourceType type, boolean enabled) {
+        CompoundTag tag = stack.getOrCreateTag();
+        ListTag disabled = tag.getList(TAG_DISABLED_SOURCES, Tag.TAG_STRING);
+        for (int i = disabled.size() - 1; i >= 0; i--) {
+            if (disabled.getString(i).equals(type.id())) {
+                disabled.remove(i);
+            }
+        }
+        if (!enabled) {
+            disabled.add(StringTag.valueOf(type.id()));
+        }
+        if (disabled.isEmpty()) {
+            tag.remove(TAG_DISABLED_SOURCES);
+            if (tag.isEmpty()) {
+                stack.setTag(null);
+            }
+        } else {
+            tag.put(TAG_DISABLED_SOURCES, disabled);
         }
     }
 
     /**
-     * The filter matches by item type, so only the type is kept: a 1-count stack with no NBT. This also
-     * stops a client from storing an arbitrary NBT payload on the lens through the filter packet.
+     * Identifies one search: the filter plus the kinds searched. Server results are tagged with it, and
+     * the client only draws a result whose key matches the lens in hand, so changing either the filter or
+     * the selection hides stale results straight away.
      */
-    public static ItemStack filterOf(ItemStack source) {
-        return source.isEmpty() ? ItemStack.EMPTY : new ItemStack(source.getItem());
+    public static String searchKey(LensFilter filter, int enabledSources) {
+        return filter.key() + "@" + Integer.toHexString(enabledSources);
     }
+
+    // ---- held lens -------------------------------------------------------------------------------
 
     /** The frequency of a linked lens held in either hand (main hand first), or null. */
     @Nullable
@@ -77,28 +153,29 @@ public final class LensData {
         return null;
     }
 
-    /** The filter of a lens with a filter set, held in either hand (main hand first), or empty. */
-    public static ItemStack heldFilter(Player player) {
+    /** A lens with a filter set, held in either hand (main hand first), or empty. */
+    public static ItemStack heldSearchLens(Player player) {
         for (InteractionHand hand : InteractionHand.values()) {
             ItemStack stack = player.getItemInHand(hand);
-            if (isLens(stack)) {
-                ItemStack filter = getFilter(stack);
-                if (!filter.isEmpty()) {
-                    return filter;
-                }
+            if (isLens(stack) && getFilter(stack) != null) {
+                return stack;
             }
         }
         return ItemStack.EMPTY;
     }
 
-    /** "1 drawer" / "3 drawers" style count, using the lang keys {@code frequencylens.count.<noun>.one/many}. */
-    public static net.minecraft.network.chat.MutableComponent count(String noun, int count) {
-        return net.minecraft.network.chat.Component.translatable(
-                "frequencylens.count." + noun + (count == 1 ? ".one" : ".many"), count);
+    /** {@link #searchKey} of the held search lens, or null. */
+    @Nullable
+    public static String heldSearchKey(Player player) {
+        ItemStack lens = heldSearchLens(player);
+        LensFilter filter = lens.isEmpty() ? null : getFilter(lens);
+        return filter == null ? null : searchKey(filter, enabledSources(lens));
     }
 
-    /** Short, human-readable form of a frequency id (Functional Storage uses UUID strings). */
-    public static String shortFrequency(String frequency) {
-        return frequency.length() <= 8 ? frequency : frequency.substring(0, 8);
+    // ---- text ------------------------------------------------------------------------------------
+
+    /** "1 place" / "3 places" style count, using the lang keys {@code frequencylens.count.<noun>.one/many}. */
+    public static MutableComponent count(String noun, int count) {
+        return Component.translatable("frequencylens.count." + noun + (count == 1 ? ".one" : ".many"), count);
     }
 }

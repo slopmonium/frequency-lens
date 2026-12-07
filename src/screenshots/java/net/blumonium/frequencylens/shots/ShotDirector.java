@@ -4,6 +4,8 @@ import com.buuz135.functionalstorage.block.tile.EnderDrawerTile;
 import com.mojang.logging.LogUtils;
 import net.blumonium.frequencylens.FrequencyLens;
 import net.blumonium.frequencylens.network.HighlightChannel;
+import net.blumonium.frequencylens.scan.LensFilter;
+import net.blumonium.frequencylens.scan.SourceType;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
@@ -30,6 +32,7 @@ import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.inventory.CraftingMenu;
@@ -46,7 +49,8 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
 /**
- * Development-only harness: creates a world, builds a scene full of Ender Drawers, uses the
+ * Development-only harness: creates a world, builds a scene full of Ender Drawers and GregTech Ender
+ * Item/Fluid Link covers, uses the
  * Frequency Lens through the real client interaction path, and saves screenshots.
  * Only active when the {@code frequencylens.shots} system property is set.
  */
@@ -63,6 +67,8 @@ public final class ShotDirector {
     private BlockPos anchor;
     private BlockPos clicked;
     private BlockPos craftingTable;
+    /** GregTech hull with an Ender Item Link (white channel) on its north face. */
+    private BlockPos hullA;
 
     public ShotDirector() {
         if (!Boolean.getBoolean("frequencylens.shots")) {
@@ -145,7 +151,7 @@ public final class ShotDirector {
         step("shot: offhand", 2500, () -> shot("08_overview_lens_in_offhand.png"));
         step("verify offhand", 10, () -> {
             verify("offhand lens shows linked frequency (clicked + 8 linked = 9)", visible(HighlightChannel.FREQUENCY) == 9);
-            verify("offhand lens shows item search (6)", visible(HighlightChannel.ITEM_SEARCH) == 6);
+            verify("offhand lens shows item search (6 drawers + 3 item links = 9)", visible(HighlightChannel.SEARCH) == 9);
         });
         // Lens put away: nothing may show.
         step("lens back to main hand", 300, () -> mc.player.getInventory().selected = 0);
@@ -154,7 +160,7 @@ public final class ShotDirector {
         step("shot: stowed", 2500, () -> shot("09_overview_lens_stowed.png"));
         step("verify stowed", 10, () -> {
             verify("stowed lens hides linked frequency", visible(HighlightChannel.FREQUENCY) == 0);
-            verify("stowed lens hides item search", visible(HighlightChannel.ITEM_SEARCH) == 0);
+            verify("stowed lens hides item search", visible(HighlightChannel.SEARCH) == 0);
         });
         step("back to ground", 300, () -> {
             mc.player.getInventory().selected = 0;
@@ -171,30 +177,89 @@ public final class ShotDirector {
         step("check: reopen lens menu", 800, () -> mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND));
         step("check: clear with empty hand", 1500, () -> click(0));
         step("verify cleared", 1500, () -> verify("empty-hand click clears filter + item highlights",
-                lensFilter().isEmpty() && net.blumonium.frequencylens.client.HighlightState.get(
-                        net.blumonium.frequencylens.network.HighlightChannel.ITEM_SEARCH).status()
+                lensFilter() == null && net.blumonium.frequencylens.client.HighlightState.get(
+                        net.blumonium.frequencylens.network.HighlightChannel.SEARCH).status()
                         == net.blumonium.frequencylens.client.HighlightState.Status.NONE));
         step("check: shift-click diamonds", 300, () -> mc.gameMode.handleInventoryMouseClick(
                 mc.player.containerMenu.containerId, 1, 0, net.minecraft.world.inventory.ClickType.QUICK_MOVE, mc.player));
         step("verify shift-click", 1500, () -> verify("shift-click copies item into phantom slot without moving it",
-                lensFilter().is(Items.DIAMOND) && mc.player.getInventory().getItem(9).getCount() == 5));
+                isItemFilter(Items.DIAMOND) && mc.player.getInventory().getItem(9).getCount() == 5));
         step("check: number-key swap onto lens slot", 300, () -> mc.gameMode.handleInventoryMouseClick(
                 mc.player.containerMenu.containerId, 2, 0, net.minecraft.world.inventory.ClickType.SWAP, mc.player));
         step("verify locked", 800, () -> verify("number-key swap cannot move the open lens",
                 mc.player.getInventory().getItem(0).is(FrequencyLens.FREQUENCY_LENS.get())));
         step("verify search re-ran", 2500, () -> verify("item search active after shift-click",
                 net.blumonium.frequencylens.client.HighlightState.get(
-                        net.blumonium.frequencylens.network.HighlightChannel.ITEM_SEARCH).positions().size() == 6));
+                        net.blumonium.frequencylens.network.HighlightChannel.SEARCH).targets().size() == 9));
         // --- EMI drag and drop: a real EMI drag of a gold ingot released over the phantom slot ---
         step("emi: start drag", 1000, this::startEmiDrag);
         step("shot: emi dragging", 1500, () -> shot("13_emi_dragging_onto_slot.png"));
         step("emi: release", 10, this::releaseEmiDrag);
         step("verify emi filter", 1500, () -> verify("EMI drop sets the phantom slot (gold ingot)",
-                lensFilter().is(Items.GOLD_INGOT) && mc.player.getInventory().countItem(Items.GOLD_INGOT) == 0));
+                isItemFilter(Items.GOLD_INGOT) && mc.player.getInventory().countItem(Items.GOLD_INGOT) == 0));
         step("verify emi search", 1500, () -> verify("EMI-set filter searches (1 gold drawer)",
-                visible(HighlightChannel.ITEM_SEARCH) == 1));
+                visible(HighlightChannel.SEARCH) == 1));
         step("emi: park mouse", 10, () -> setMouse(mc.mouseHandler, 0, 0));
         step("shot: emi result", 800, () -> shot("14_emi_drop_result.png"));
+        // --- source selector: skip Ender Item Links, then search them again ---
+        step("sources: diamonds again", 300, () -> mc.gameMode.handleInventoryMouseClick(
+                mc.player.containerMenu.containerId, 1, 0, net.minecraft.world.inventory.ClickType.QUICK_MOVE, mc.player));
+        step("verify all sources", 2500, () -> verify("diamond search covers drawers and item links (9)",
+                visible(HighlightChannel.SEARCH) == 9));
+        step("sources: skip item links", 300, () -> lensScreen().toggleSource(SourceType.ENDER_ITEM_LINK));
+        step("sources: hover toggle", 300, () -> hoverToggle(SourceType.ENDER_ITEM_LINK));
+        step("verify item links skipped", 2500, () -> {
+            verify("skipping Ender Item Links leaves only drawers (6)", visible(HighlightChannel.SEARCH) == 6);
+            verify("lens remembers skipped kind", (net.blumonium.frequencylens.item.LensData.enabledSources(serverLens())
+                    & SourceType.ENDER_ITEM_LINK.bit()) == 0);
+        });
+        step("shot: item links skipped", 300, () -> shot("15_menu_item_links_skipped.png"));
+        step("sources: search item links again", 300, () -> lensScreen().toggleSource(SourceType.ENDER_ITEM_LINK));
+        step("verify item links back", 2500, () -> verify("re-enabling Ender Item Links finds them again (9)",
+                visible(HighlightChannel.SEARCH) == 9));
+        // --- fluid search: right-click the phantom slot with a lava bucket ---
+        step("fluid: pick up lava bucket", 300, () -> click(2));
+        step("fluid: right-click phantom slot", 300, () -> mc.gameMode.handleInventoryMouseClick(
+                mc.player.containerMenu.containerId, 0, 1, net.minecraft.world.inventory.ClickType.PICKUP, mc.player));
+        step("fluid: put bucket back", 300, () -> click(2));
+        step("fluid: park mouse", 10, () -> setMouse(mc.mouseHandler, 0, 0));
+        step("verify fluid filter", 2500, () -> {
+            verify("right-click with a lava bucket sets a lava fluid filter (bucket kept)",
+                    isFluidFilter(Fluids.LAVA) && mc.player.getInventory().getItem(10).is(Items.LAVA_BUCKET));
+            verify("lava search finds the two white Ender Fluid Links", visible(HighlightChannel.SEARCH) == 2);
+        });
+        step("shot: fluid search", 300, () -> shot("16_menu_fluid_search.png"));
+        step("fluid: skip fluid links", 300, () -> lensScreen().toggleSource(SourceType.ENDER_FLUID_LINK));
+        step("verify no fluid source", 2500, () -> verify("skipping Ender Fluid Links leaves nothing to search",
+                visible(HighlightChannel.SEARCH) == 0));
+        step("shot: no fluid source", 300, () -> shot("17_menu_no_fluid_source.png"));
+        step("fluid: search fluid links again", 300, () -> lensScreen().toggleSource(SourceType.ENDER_FLUID_LINK));
+        // --- EMI fluid drag: water from EMI onto the slot ---
+        step("emi fluid: start drag", 2500, () -> startEmiDrag(dev.emi.emi.api.stack.EmiStack.of(Fluids.WATER)));
+        step("emi fluid: release", 500, this::releaseEmiDrag);
+        step("emi fluid: park mouse", 10, () -> setMouse(mc.mouseHandler, 0, 0));
+        step("verify emi fluid", 2500, () -> {
+            verify("EMI fluid drop sets a water filter", isFluidFilter(Fluids.WATER));
+            verify("water search finds the blue Ender Fluid Link (1)", visible(HighlightChannel.SEARCH) == 1);
+        });
+        step("shot: emi fluid result", 300, () -> shot("18_emi_fluid_drop.png"));
+        // --- link the lens to a GregTech Ender Item Link cover ---
+        step("gt: close menu", 300, () -> mc.player.closeContainer());
+        step("gt: stand by hull", 1000, () -> teleport(anchor, 0.0F, 18.0F));
+        step("gt: link lens to item link cover", 1500, this::useLensOnHull);
+        step("verify gt link", 2500, () -> {
+            String frequency = net.blumonium.frequencylens.item.LensData.getFrequency(serverLens());
+            verify("lens links to the cover's channel (" + frequency + ")",
+                    "gt_item:public:FFFFFFFF".equals(frequency));
+            verify("linked GregTech channel highlights its 3 Ender Item Link covers",
+                    visible(HighlightChannel.FREQUENCY) == 3);
+            verify("cover highlights are face plates, not whole blocks",
+                    net.blumonium.frequencylens.client.HighlightRenderer.visibleTargets(HighlightChannel.FREQUENCY)
+                            .stream().allMatch(t -> t.face() != null));
+        });
+        step("shot: gt ground", 500, () -> shot("19_gt_links_ground.png"));
+        step("gt: fly up", 300, () -> teleport(anchor.offset(0, 22, -8), 0.0F, 48.0F));
+        step("shot: gt overview", 6000, () -> shot("20_gt_links_overview.png"));
         step("quit", 1500, mc::stop);
     }
 
@@ -225,8 +290,8 @@ public final class ShotDirector {
             String decoy = UUID.randomUUID().toString();
 
             // Clear a small viewing area in front of the player so nothing blocks the first drawer.
-            for (int x = -3; x <= 3; x++) {
-                for (int z = -1; z <= 4; z++) {
+            for (int x = -6; x <= 6; x++) {
+                for (int z = -1; z <= 6; z++) {
                     BlockPos ground = surface(level, anchor.getX() + x, anchor.getZ() + z);
                     for (int y = 0; y < 8; y++) {
                         level.setBlock(ground.above(y), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
@@ -295,7 +360,10 @@ public final class ShotDirector {
                 tile.getStorage().insertItem(0, new ItemStack(Items.DIAMOND, 64), false);
             }
 
+            buildGregTech(level, player);
+
             player.getInventory().setItem(0, new ItemStack(FrequencyLens.FREQUENCY_LENS.get()));
+            player.getInventory().setItem(10, new ItemStack(Items.LAVA_BUCKET));
             player.getInventory().setItem(9, new ItemStack(Items.DIAMOND, 5));
             player.getInventory().setItem(2, new ItemStack(Items.TORCH, 16));
             player.getInventory().selected = 0;
@@ -304,6 +372,73 @@ public final class ShotDirector {
             player.teleportTo(level, anchor.getX() + 0.5, anchor.getY(), anchor.getZ() + 0.5, 0.0F, 22.0F);
             LOG.info("[shots] scene anchor {} clicked drawer {}", anchor, clicked);
         });
+    }
+
+    /**
+     * GregTech Ender Links. White item channel (diamonds): 3 covers. White fluid channel (lava): 2 covers.
+     * Blue fluid channel (water): 1 cover. Shared contents are filled first, so placing or re-channelling a
+     * cover never finds an empty entry to delete.
+     */
+    private void buildGregTech(ServerLevel level, ServerPlayer player) {
+        GtScene.fillItems(GtScene.WHITE, new ItemStack(Items.DIAMOND, 16));
+        GtScene.fillFluid(GtScene.WHITE, Fluids.LAVA, 16000);
+        GtScene.fillFluid(GtScene.BLUE, Fluids.WATER, 8000);
+
+        hullA = surface(level, anchor.getX() + 4, anchor.getZ() + 4);
+        GtScene.hull(level, hullA);
+        GtScene.itemLink(level, player, hullA, Direction.NORTH, GtScene.WHITE);
+
+        BlockPos hullB = surface(level, anchor.getX() - 4, anchor.getZ() + 4);
+        GtScene.hull(level, hullB);
+        GtScene.fluidLink(level, player, hullB, Direction.NORTH, GtScene.WHITE);
+        GtScene.itemLink(level, player, hullB, Direction.UP, GtScene.WHITE);
+
+        BlockPos hullC = surface(level, anchor.getX() + 10, anchor.getZ() + 20).below(3);
+        GtScene.hull(level, hullC);
+        GtScene.itemLink(level, player, hullC, Direction.UP, GtScene.WHITE);
+
+        BlockPos hullD = surface(level, anchor.getX() - 9, anchor.getZ() + 12).below(2);
+        GtScene.hull(level, hullD);
+        GtScene.fluidLink(level, player, hullD, Direction.UP, GtScene.WHITE);
+
+        BlockPos hullE = surface(level, anchor.getX() + 7, anchor.getZ() + 9);
+        GtScene.hull(level, hullE);
+        GtScene.fluidLink(level, player, hullE, Direction.NORTH, GtScene.BLUE);
+        LOG.info("[shots] GregTech hulls A {} B {} C {} D {} E {}", hullA, hullB, hullC, hullD, hullE);
+    }
+
+    private void useLensOnHull() {
+        Minecraft mc = Minecraft.getInstance();
+        mc.player.getInventory().selected = 0;
+        Vec3 hit = new Vec3(hullA.getX() + 0.5, hullA.getY() + 0.5, hullA.getZ());
+        BlockHitResult result = new BlockHitResult(hit, Direction.NORTH, hullA, false);
+        LOG.info("[shots] useItemOn hull result: {}", mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, result));
+    }
+
+    private net.blumonium.frequencylens.client.LensScreen lensScreen() {
+        return (net.blumonium.frequencylens.client.LensScreen) Minecraft.getInstance().screen;
+    }
+
+    private void hoverToggle(SourceType type) {
+        Minecraft mc = Minecraft.getInstance();
+        int[] c = lensScreen().toggleCenter(type);
+        double scale = mc.getWindow().getGuiScale();
+        setMouse(mc.mouseHandler, c[0] * scale, c[1] * scale);
+    }
+
+    private ItemStack serverLens() {
+        return Minecraft.getInstance().getSingleplayerServer().getPlayerList().getPlayers().get(0)
+                .getInventory().getItem(0);
+    }
+
+    private boolean isItemFilter(net.minecraft.world.item.Item item) {
+        LensFilter filter = lensFilter();
+        return filter != null && filter.asItem() == item;
+    }
+
+    private boolean isFluidFilter(net.minecraft.world.level.material.Fluid fluid) {
+        LensFilter filter = lensFilter();
+        return filter != null && filter.asFluid() == fluid;
     }
 
     private BlockPos surface(ServerLevel level, int x, int z) {
@@ -371,7 +506,7 @@ public final class ShotDirector {
     }
 
     private int visible(HighlightChannel channel) {
-        return net.blumonium.frequencylens.client.HighlightRenderer.visiblePositions(channel).size();
+        return net.blumonium.frequencylens.client.HighlightRenderer.visibleTargets(channel).size();
     }
 
     /** Presses the swap-offhand key's action (same packet the F key sends). */
@@ -390,13 +525,16 @@ public final class ShotDirector {
     }
 
     private void startEmiDrag() {
+        startEmiDrag(dev.emi.emi.api.stack.EmiStack.of(new ItemStack(Items.GOLD_INGOT)));
+    }
+
+    private void startEmiDrag(dev.emi.emi.api.stack.EmiStack gold) {
         Minecraft mc = Minecraft.getInstance();
         if (!(mc.screen instanceof net.blumonium.frequencylens.client.LensScreen)) {
             LOG.warn("[shots] lens screen not open for EMI test: {}", mc.screen);
             return;
         }
         // EMI sets pressedStack on mouse-down over its item list, then draggedStack once the mouse moves.
-        var gold = dev.emi.emi.api.stack.EmiStack.of(new ItemStack(Items.GOLD_INGOT));
         try {
             Field pressed = dev.emi.emi.screen.EmiScreenManager.class.getDeclaredField("pressedStack");
             pressed.setAccessible(true);
@@ -416,10 +554,8 @@ public final class ShotDirector {
         LOG.info("[shots] EMI mouseReleased handled={}", handled);
     }
 
-    private ItemStack lensFilter() {
-        ItemStack lens = Minecraft.getInstance().getSingleplayerServer().getPlayerList().getPlayers().get(0)
-                .getInventory().getItem(0);
-        return net.blumonium.frequencylens.item.LensData.getFilter(lens);
+    private LensFilter lensFilter() {
+        return net.blumonium.frequencylens.item.LensData.getFilter(serverLens());
     }
 
     private void verify(String name, boolean ok) {

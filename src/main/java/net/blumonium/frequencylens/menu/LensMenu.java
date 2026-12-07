@@ -2,7 +2,10 @@ package net.blumonium.frequencylens.menu;
 
 import net.blumonium.frequencylens.FrequencyLens;
 import net.blumonium.frequencylens.item.LensData;
+import net.blumonium.frequencylens.scan.LensFilter;
 import net.blumonium.frequencylens.scan.ScanManager;
+import net.blumonium.frequencylens.scan.SourceType;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -11,24 +14,33 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.DataSlot;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.material.Fluid;
+import org.jetbrains.annotations.Nullable;
 
 /**
- * The lens's filter menu: one phantom slot plus the player's inventory.
- * The filter is stored on the lens item itself.
+ * The lens's search menu: one phantom filter slot (an item, or a fluid), toggles for which storage
+ * kinds to search, and the player's inventory. Everything is stored on the lens item itself.
  */
 public class LensMenu extends AbstractContainerMenu {
     public static final int FILTER_SLOT = 0;
     /** Height of the themed top panel; the vanilla inventory section is drawn below it. */
-    public static final int PANEL_HEIGHT = 90;
+    public static final int PANEL_HEIGHT = 114;
     public static final int FILTER_X = 80;
     public static final int FILTER_Y = 32;
     private static final int OFFHAND_SWAP_BUTTON = 40;
+    private static final int NO_FLUID = -1;
 
     private final Player player;
     private final InteractionHand hand;
+    /** Shows an item filter. A fluid filter is shown by the screen from {@link #fluidId}. */
     private final SimpleContainer filter = new SimpleContainer(1);
+    /** Registry id of the fluid filter, or {@link #NO_FLUID}. Synced to the client like any data slot. */
+    private final DataSlot fluidId = DataSlot.standalone();
+    /** {@link SourceType} bit mask of the kinds searched; synced to the client. */
+    private final DataSlot sources = DataSlot.standalone();
     /** Inventory index of the lens (hotbar 0-8), or 40 for the offhand. */
     private final int lockedSlot;
 
@@ -42,7 +54,11 @@ public class LensMenu extends AbstractContainerMenu {
         this.hand = hand;
         this.lockedSlot = hand == InteractionHand.MAIN_HAND ? inventory.selected : OFFHAND_SWAP_BUTTON;
 
-        filter.setItem(0, LensData.getFilter(player.getItemInHand(hand)));
+        ItemStack lens = player.getItemInHand(hand);
+        showFilter(LensData.getFilter(lens));
+        sources.set(LensData.enabledSources(lens));
+        addDataSlot(fluidId);
+        addDataSlot(sources);
         addSlot(new GhostSlot(filter, 0, FILTER_X, FILTER_Y));
 
         for (int row = 0; row < 3; row++) {
@@ -57,26 +73,48 @@ public class LensMenu extends AbstractContainerMenu {
         }
     }
 
-    public ItemStack getFilter() {
-        return filter.getItem(0);
+    /** The current filter, or null. */
+    @Nullable
+    public LensFilter getFilter() {
+        int fluid = fluidId.get();
+        if (fluid != NO_FLUID) {
+            Fluid value = BuiltInRegistries.FLUID.byId(fluid);
+            return LensFilter.fluid(value);
+        }
+        return LensFilter.item(filter.getItem(0));
+    }
+
+    public int getSources() {
+        return sources.get();
+    }
+
+    public boolean isSearched(SourceType type) {
+        return (sources.get() & type.bit()) != 0;
     }
 
     public InteractionHand getHand() {
         return hand;
     }
 
-    /** Intercepts every interaction with the phantom slot so real items never move into it. */
+    /**
+     * Intercepts every interaction with the phantom slot so real items never move into it. Left-click
+     * copies the item type; right-click with a fluid container (bucket, tank, cell...) copies its fluid.
+     */
     @Override
     public void clicked(int slotId, int button, ClickType clickType, Player player) {
         if (slotId == FILTER_SLOT) {
             switch (clickType) {
-                case PICKUP -> applyFilter(getCarried());
-                case QUICK_MOVE, THROW -> applyFilter(ItemStack.EMPTY);
+                case PICKUP -> {
+                    ItemStack carried = getCarried();
+                    LensFilter fluid = button == 1 ? LensFilter.fluidIn(carried) : null;
+                    applyFilter(fluid != null ? fluid : LensFilter.item(carried));
+                }
+                case QUICK_MOVE, THROW -> applyFilter(null);
                 case SWAP -> {
                     if (button >= 0 && button < 9) {
-                        applyFilter(player.getInventory().getItem(button));
+                        applyFilter(LensFilter.item(player.getInventory().getItem(button)));
                     } else if (button == OFFHAND_SWAP_BUTTON) {
-                        applyFilter(player.getOffhandItem());
+                        applyFilter(LensFilter.item(player.getOffhandItem()));
                     }
                 }
                 default -> {
@@ -95,14 +133,34 @@ public class LensMenu extends AbstractContainerMenu {
     @Override
     public ItemStack quickMoveStack(Player player, int index) {
         if (index == FILTER_SLOT) {
-            applyFilter(ItemStack.EMPTY);
+            applyFilter(null);
         } else if (index > FILTER_SLOT && index < slots.size()) {
             Slot slot = slots.get(index);
             if (slot.hasItem()) {
-                applyFilter(slot.getItem());
+                applyFilter(LensFilter.item(slot.getItem()));
             }
         }
         return ItemStack.EMPTY;
+    }
+
+    /** Menu button {@code n} toggles whether {@code SourceType} ordinal {@code n} is searched. */
+    @Override
+    public boolean clickMenuButton(Player player, int id) {
+        SourceType type = SourceType.byOrdinal(id);
+        if (type == null || !type.isAvailable()) {
+            return false;
+        }
+        boolean enable = !isSearched(type);
+        sources.set(enable ? sources.get() | type.bit() : sources.get() & ~type.bit());
+        if (player instanceof ServerPlayer serverPlayer) {
+            ItemStack lens = serverPlayer.getItemInHand(hand);
+            if (LensData.isLens(lens)) {
+                LensData.setSourceEnabled(lens, type, enable);
+                sources.set(LensData.enabledSources(lens));
+            }
+            ScanManager.restartSearch(serverPlayer, getFilter() != null);
+        }
+        return true;
     }
 
     @Override
@@ -121,23 +179,25 @@ public class LensMenu extends AbstractContainerMenu {
     }
 
     /**
-     * Sets the phantom slot to the type of {@code source} (or clears it when empty). On the server this
-     * also stores the filter on the lens and restarts the item search. Used by slot clicks and by the
-     * recipe-viewer drag-and-drop packet.
+     * Sets the phantom slot to {@code newFilter} (or clears it when null). On the server this also stores
+     * the filter on the lens and restarts the search. Used by slot clicks and by the recipe-viewer
+     * drag-and-drop packet.
      */
-    public void applyFilter(ItemStack source) {
-        ItemStack copy = LensData.filterOf(source);
-        filter.setItem(0, copy);
+    public void applyFilter(@Nullable LensFilter newFilter) {
+        LensFilter valid = newFilter != null && newFilter.isValid() ? newFilter : null;
+        showFilter(valid);
         if (player instanceof ServerPlayer serverPlayer) {
             ItemStack lens = serverPlayer.getItemInHand(hand);
             if (LensData.isLens(lens)) {
-                LensData.setFilter(lens, copy);
+                LensData.setFilter(lens, valid);
             }
-            if (copy.isEmpty()) {
-                ScanManager.clearItemSearch(serverPlayer);
-            } else {
-                ScanManager.startItemSearch(serverPlayer, copy);
-            }
+            ScanManager.restartSearch(serverPlayer, valid != null);
         }
+    }
+
+    private void showFilter(@Nullable LensFilter value) {
+        filter.setItem(0, value == null ? ItemStack.EMPTY : value.displayItem());
+        Fluid fluid = value == null ? null : value.asFluid();
+        fluidId.set(fluid == null ? NO_FLUID : BuiltInRegistries.FLUID.getId(fluid));
     }
 }

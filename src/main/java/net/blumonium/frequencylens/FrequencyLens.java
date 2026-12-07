@@ -3,6 +3,7 @@ package net.blumonium.frequencylens;
 import net.blumonium.frequencylens.item.FrequencyLensItem;
 import net.blumonium.frequencylens.menu.LensMenu;
 import net.blumonium.frequencylens.network.LensNetwork;
+import net.blumonium.frequencylens.scan.Sources;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.CreativeModeTabs;
@@ -19,14 +20,18 @@ import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegistryObject;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
- * Frequency Lens: a small Functional Storage add-on that reveals every Ender Drawer
- * sharing a frequency with the one you right-click.
+ * Frequency Lens: a small Functional Storage add-on that reveals every Ender Drawer sharing a frequency
+ * with the one you right-click, and finds the nearby ender storage holding an item or fluid. With
+ * GregTech CEu Modern (StarT fork) installed it also covers Ender Item and Ender Fluid Link covers.
  */
 @Mod(FrequencyLens.MOD_ID)
 public final class FrequencyLens {
     public static final String MOD_ID = "frequencylens";
+    public static final Logger LOGGER = LoggerFactory.getLogger("FrequencyLens");
 
     public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, MOD_ID);
 
@@ -65,7 +70,10 @@ public final class FrequencyLens {
     }
 
     private void commonSetup(FMLCommonSetupEvent event) {
-        event.enqueueWork(LensNetwork::register);
+        event.enqueueWork(() -> {
+            LensNetwork.register();
+            Sources.init();
+        });
     }
 
     private void addCreativeTabItems(BuildCreativeModeTabContentsEvent event) {

@@ -1,8 +1,8 @@
 package net.blumonium.frequencylens.scan;
 
-import com.buuz135.functionalstorage.block.tile.EnderDrawerTile;
 import net.blumonium.frequencylens.network.HighlightChannel;
-import net.blumonium.frequencylens.network.HighlightDrawersPacket;
+import net.blumonium.frequencylens.network.HighlightPacket;
+import net.blumonium.frequencylens.network.HighlightTarget;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * An incremental scan over the loaded chunks around a player. Each call to {@link #step} looks at a
@@ -22,16 +23,10 @@ import java.util.Set;
  * Block entities are only ever touched on the server thread. Chunks are never loaded or generated.
  */
 public final class ScanJob {
-    /** Decides whether a drawer belongs in the results. */
-    @FunctionalInterface
-    public interface Matcher {
-        boolean matches(EnderDrawerTile drawer, String frequency);
-    }
-
     private final HighlightChannel channel;
     private final String key;
     private final ResourceKey<Level> dimension;
-    private final Matcher matcher;
+    private final Predicate<Candidate> matcher;
     private final int centerX;
     private final int centerZ;
     private final int radius;
@@ -39,11 +34,11 @@ public final class ScanJob {
     private final int total;
     private int cursor;
 
-    private final List<BlockPos> found = new ArrayList<>();
+    private final List<HighlightTarget> found = new ArrayList<>();
     private final Set<String> frequencies = new HashSet<>();
 
     public ScanJob(HighlightChannel channel, String key, ResourceKey<Level> dimension, BlockPos center,
-                   int chunkRadius, Matcher matcher) {
+                   int chunkRadius, Predicate<Candidate> matcher) {
         this.channel = channel;
         this.key = key;
         this.dimension = dimension;
@@ -80,16 +75,11 @@ public final class ScanJob {
                 continue;
             }
             for (BlockEntity blockEntity : chunk.getBlockEntities().values()) {
-                if (!(blockEntity instanceof EnderDrawerTile drawer) || blockEntity.isRemoved()) {
+                if (blockEntity.isRemoved()) {
                     continue;
                 }
-                String frequency = drawer.getFrequency();
-                if (frequency == null || frequency.isEmpty() || !matcher.matches(drawer, frequency)) {
-                    continue;
-                }
-                found.add(blockEntity.getBlockPos().immutable());
-                frequencies.add(frequency);
-                if (found.size() >= HighlightDrawersPacket.MAX_POSITIONS) {
+                Sources.collect(blockEntity, this::offer);
+                if (found.size() >= HighlightPacket.MAX_TARGETS) {
                     cursor = total;
                     break;
                 }
@@ -98,9 +88,16 @@ public final class ScanJob {
         return cursor >= total;
     }
 
-    public HighlightDrawersPacket result() {
-        return new HighlightDrawersPacket(channel, HighlightDrawersPacket.Status.RESULT, key,
-                frequencies.size(), List.copyOf(found));
+    private void offer(Candidate candidate) {
+        if (found.size() < HighlightPacket.MAX_TARGETS && matcher.test(candidate)) {
+            found.add(new HighlightTarget(candidate.pos(), candidate.face()));
+            frequencies.add(candidate.frequency());
+        }
+    }
+
+    public HighlightPacket result() {
+        return new HighlightPacket(channel, HighlightPacket.Status.RESULT, key, frequencies.size(),
+                List.copyOf(found));
     }
 
     public int foundCount() {

@@ -6,14 +6,13 @@ import net.blumonium.frequencylens.FrequencyLens;
 import net.blumonium.frequencylens.LensConfig;
 import net.blumonium.frequencylens.item.LensData;
 import net.blumonium.frequencylens.network.HighlightChannel;
-import net.blumonium.frequencylens.scan.ScanManager;
+import net.blumonium.frequencylens.network.HighlightTarget;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
@@ -25,13 +24,15 @@ import org.joml.Matrix4f;
 
 import java.util.List;
 
-/** Draws highlighted drawers on top of the world, ignoring depth. */
+/** Draws highlighted storages (whole blocks, or covers on a block face) on top of the world, ignoring depth. */
 @Mod.EventBusSubscriber(modid = FrequencyLens.MOD_ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class HighlightRenderer {
-    /** Ender purple: drawers on the lens's linked frequency. */
+    /** Ender purple: storages on the lens's linked frequency. */
     private static final float[] FREQUENCY_COLOR = {0.80F, 0.35F, 1.00F};
-    /** Gold: drawers whose frequency contains the filter item. */
+    /** Gold: storages whose shared contents hold the filter item or fluid. */
     private static final float[] ITEM_COLOR = {1.00F, 0.78F, 0.18F};
+    /** Thickness of the box drawn for a cover; GregTech covers are thin plates on a block face. */
+    private static final double COVER_DEPTH = 0.125D;
 
     private HighlightRenderer() {
     }
@@ -45,8 +46,8 @@ public final class HighlightRenderer {
         if (minecraft.level == null || minecraft.player == null) {
             return;
         }
-        List<BlockPos> frequencyDrawers = visiblePositions(HighlightChannel.FREQUENCY);
-        List<BlockPos> itemDrawers = visiblePositions(HighlightChannel.ITEM_SEARCH);
+        List<HighlightTarget> frequencyDrawers = visibleTargets(HighlightChannel.FREQUENCY);
+        List<HighlightTarget> itemDrawers = visibleTargets(HighlightChannel.SEARCH);
         if (frequencyDrawers.isEmpty() && itemDrawers.isEmpty()) {
             return;
         }
@@ -72,7 +73,7 @@ public final class HighlightRenderer {
 
         VertexConsumer lines = buffers.getBuffer(LensRenderTypes.OUTLINE_THROUGH_WALLS);
         addOutlines(poseStack, lines, frequencyDrawers, camera, maxDistanceSq, FREQUENCY_COLOR, 0.006D);
-        // Item matches are drawn slightly larger so both outlines stay visible on the same drawer.
+        // Search matches are drawn slightly larger so both outlines stay visible on the same storage.
         addOutlines(poseStack, lines, itemDrawers, camera, maxDistanceSq, ITEM_COLOR, 0.05D);
         buffers.endBatch(LensRenderTypes.OUTLINE_THROUGH_WALLS);
 
@@ -80,10 +81,10 @@ public final class HighlightRenderer {
     }
 
     /**
-     * The drawers to outline for a channel right now. A channel is only drawn while the player holds
-     * (in either hand) a lens that matches it: linked to that frequency, or with that item as its filter.
+     * What to outline for a channel right now. A channel is only drawn while the player holds (in either
+     * hand) a lens that matches it: linked to that frequency, or set up for that exact search.
      */
-    public static List<BlockPos> visiblePositions(HighlightChannel channel) {
+    public static List<HighlightTarget> visibleTargets(HighlightChannel channel) {
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || minecraft.player == null) {
             return List.of();
@@ -95,12 +96,9 @@ public final class HighlightRenderer {
         }
         String heldKey = switch (channel) {
             case FREQUENCY -> LensData.heldFrequency(minecraft.player);
-            case ITEM_SEARCH -> {
-                ItemStack filter = LensData.heldFilter(minecraft.player);
-                yield filter.isEmpty() ? null : ScanManager.itemKey(filter.getItem());
-            }
+            case SEARCH -> LensData.heldSearchKey(minecraft.player);
         };
-        return entry.key().equals(heldKey) ? entry.positions() : List.of();
+        return entry.key().equals(heldKey) ? entry.targets() : List.of();
     }
 
     @SubscribeEvent
@@ -108,22 +106,40 @@ public final class HighlightRenderer {
         HighlightState.clearAll();
     }
 
-    private static void addOutlines(PoseStack poseStack, VertexConsumer lines, List<BlockPos> positions, Vec3 camera,
-                                    double maxDistanceSq, float[] c, double inflate) {
-        for (BlockPos pos : positions) {
-            if (pos.distToCenterSqr(camera) <= maxDistanceSq) {
-                LevelRenderer.renderLineBox(poseStack, lines, new AABB(pos).inflate(inflate), c[0], c[1], c[2], 1.0F);
+    private static void addOutlines(PoseStack poseStack, VertexConsumer lines, List<HighlightTarget> targets,
+                                    Vec3 camera, double maxDistanceSq, float[] c, double inflate) {
+        for (HighlightTarget target : targets) {
+            if (target.pos().distToCenterSqr(camera) <= maxDistanceSq) {
+                LevelRenderer.renderLineBox(poseStack, lines, box(target).inflate(inflate), c[0], c[1], c[2], 1.0F);
             }
         }
     }
 
-    private static void addFills(VertexConsumer buffer, Matrix4f matrix, List<BlockPos> positions, Vec3 camera,
+    private static void addFills(VertexConsumer buffer, Matrix4f matrix, List<HighlightTarget> targets, Vec3 camera,
                                  double maxDistanceSq, float[] c, double inflate, float alpha) {
-        for (BlockPos pos : positions) {
-            if (pos.distToCenterSqr(camera) <= maxDistanceSq) {
-                addFilledBox(buffer, matrix, new AABB(pos).inflate(inflate), c[0], c[1], c[2], alpha);
+        for (HighlightTarget target : targets) {
+            if (target.pos().distToCenterSqr(camera) <= maxDistanceSq) {
+                addFilledBox(buffer, matrix, box(target).inflate(inflate), c[0], c[1], c[2], alpha);
             }
         }
+    }
+
+    /** The whole block, or for a cover a thin plate against the face it is attached to. */
+    static AABB box(HighlightTarget target) {
+        AABB block = new AABB(target.pos());
+        Direction face = target.face();
+        if (face == null) {
+            return block;
+        }
+        double d = 1.0D - COVER_DEPTH;
+        return switch (face) {
+            case DOWN -> block.contract(0, d, 0);
+            case UP -> block.contract(0, -d, 0);
+            case NORTH -> block.contract(0, 0, d);
+            case SOUTH -> block.contract(0, 0, -d);
+            case WEST -> block.contract(d, 0, 0);
+            case EAST -> block.contract(-d, 0, 0);
+        };
     }
 
     private static void addFilledBox(VertexConsumer buffer, Matrix4f m, AABB box, float r, float g, float b, float a) {
