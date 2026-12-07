@@ -25,7 +25,7 @@ import org.slf4j.Logger;
 import java.lang.reflect.Method;
 
 /**
- * Harness helper for GregTech CEu Modern (StarT fork): places machine hulls carrying Ender Item / Ender
+ * Harness helper for GregTech CEu Modern (StarT fork): places machine hulls and tanks carrying Ender Item / Ender
  * Fluid Link covers on chosen channels, and fills the shared virtual storage. Server thread only.
  */
 final class GtScene {
@@ -36,9 +36,19 @@ final class GtScene {
     private GtScene() {
     }
 
+    /** An LV machine hull: takes item link covers. */
     static void hull(ServerLevel level, BlockPos pos) {
+        place(level, pos, GTMachines.HULL[1].defaultBlockState());
+    }
+
+    /** An LV super tank: fluid link covers need a block with a tank. */
+    static void tank(ServerLevel level, BlockPos pos) {
+        place(level, pos, GTMachines.SUPER_TANK[1].defaultBlockState());
+    }
+
+    private static void place(ServerLevel level, BlockPos pos, net.minecraft.world.level.block.state.BlockState state) {
         level.setBlock(pos.above(), net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
-        level.setBlock(pos, GTMachines.HULL[1].defaultBlockState(), Block.UPDATE_ALL);
+        level.setBlock(pos, state, Block.UPDATE_ALL);
     }
 
     static void itemLink(ServerLevel level, ServerPlayer player, BlockPos pos, Direction side, String channel) {

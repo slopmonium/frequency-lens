@@ -389,7 +389,7 @@ public final class ShotDirector {
         GtScene.itemLink(level, player, hullA, Direction.NORTH, GtScene.WHITE);
 
         BlockPos hullB = surface(level, anchor.getX() - 4, anchor.getZ() + 4);
-        GtScene.hull(level, hullB);
+        GtScene.tank(level, hullB);
         GtScene.fluidLink(level, player, hullB, Direction.NORTH, GtScene.WHITE);
         GtScene.itemLink(level, player, hullB, Direction.UP, GtScene.WHITE);
 
@@ -398,11 +398,11 @@ public final class ShotDirector {
         GtScene.itemLink(level, player, hullC, Direction.UP, GtScene.WHITE);
 
         BlockPos hullD = surface(level, anchor.getX() - 9, anchor.getZ() + 12).below(2);
-        GtScene.hull(level, hullD);
+        GtScene.tank(level, hullD);
         GtScene.fluidLink(level, player, hullD, Direction.UP, GtScene.WHITE);
 
         BlockPos hullE = surface(level, anchor.getX() + 7, anchor.getZ() + 9);
-        GtScene.hull(level, hullE);
+        GtScene.tank(level, hullE);
         GtScene.fluidLink(level, player, hullE, Direction.NORTH, GtScene.BLUE);
         LOG.info("[shots] GregTech hulls A {} B {} C {} D {} E {}", hullA, hullB, hullC, hullD, hullE);
     }

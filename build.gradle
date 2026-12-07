@@ -60,6 +60,8 @@ legacyForge {
             loadedMods = [mods."${mod_id}", mods.frequencylens_shots]
         }
         configureEach {
+            // GregTech (loaded in dev runs) needs more heap than the JVM default.
+            jvmArgument '-Xmx6G'
             systemProperty 'forge.logging.markers', 'REGISTRIES'
             logLevel = org.slf4j.event.Level.INFO
         }
