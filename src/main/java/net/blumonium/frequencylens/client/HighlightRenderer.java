@@ -6,12 +6,14 @@ import net.blumonium.frequencylens.FrequencyLens;
 import net.blumonium.frequencylens.LensConfig;
 import net.blumonium.frequencylens.item.LensData;
 import net.blumonium.frequencylens.network.HighlightChannel;
+import net.blumonium.frequencylens.scan.ScanManager;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
@@ -43,21 +45,8 @@ public final class HighlightRenderer {
         if (minecraft.level == null || minecraft.player == null) {
             return;
         }
-
-        List<BlockPos> frequencyDrawers = List.of();
-        HighlightState.Entry frequency = HighlightState.get(HighlightChannel.FREQUENCY);
-        String held = LensData.heldFrequency(minecraft.player);
-        if (held != null && frequency.status() == HighlightState.Status.RESULT && held.equals(frequency.key())
-                && minecraft.level.dimension().equals(frequency.dimension())) {
-            frequencyDrawers = frequency.positions();
-        }
-
-        List<BlockPos> itemDrawers = List.of();
-        HighlightState.Entry item = HighlightState.get(HighlightChannel.ITEM_SEARCH);
-        if (item.status() == HighlightState.Status.RESULT && minecraft.level.dimension().equals(item.dimension())) {
-            itemDrawers = item.positions();
-        }
-
+        List<BlockPos> frequencyDrawers = visiblePositions(HighlightChannel.FREQUENCY);
+        List<BlockPos> itemDrawers = visiblePositions(HighlightChannel.ITEM_SEARCH);
         if (frequencyDrawers.isEmpty() && itemDrawers.isEmpty()) {
             return;
         }
@@ -88,6 +77,30 @@ public final class HighlightRenderer {
         buffers.endBatch(LensRenderTypes.OUTLINE_THROUGH_WALLS);
 
         poseStack.popPose();
+    }
+
+    /**
+     * The drawers to outline for a channel right now. A channel is only drawn while the player holds
+     * (in either hand) a lens that matches it: linked to that frequency, or with that item as its filter.
+     */
+    public static List<BlockPos> visiblePositions(HighlightChannel channel) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level == null || minecraft.player == null) {
+            return List.of();
+        }
+        HighlightState.Entry entry = HighlightState.get(channel);
+        if (entry.status() != HighlightState.Status.RESULT
+                || !minecraft.level.dimension().equals(entry.dimension())) {
+            return List.of();
+        }
+        String heldKey = switch (channel) {
+            case FREQUENCY -> LensData.heldFrequency(minecraft.player);
+            case ITEM_SEARCH -> {
+                ItemStack filter = LensData.heldFilter(minecraft.player);
+                yield filter.isEmpty() ? null : ScanManager.itemKey(filter.getItem());
+            }
+        };
+        return entry.key().equals(heldKey) ? entry.positions() : List.of();
     }
 
     @SubscribeEvent

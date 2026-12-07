@@ -8,7 +8,7 @@ public final class LensConfig {
 
     public static final ForgeConfigSpec COMMON_SPEC;
     public static final ForgeConfigSpec.IntValue SCAN_CHUNKS_PER_TICK;
-    public static final ForgeConfigSpec.IntValue FREQUENCY_REFRESH_TICKS;
+    public static final ForgeConfigSpec.IntValue REFRESH_TICKS;
 
     static {
         ForgeConfigSpec.Builder client = new ForgeConfigSpec.Builder();
@@ -25,9 +25,9 @@ public final class LensConfig {
                 .comment("How many loaded chunks a single lens scan examines per server tick.",
                         "Scans are spread over several ticks so they never stall the server.")
                 .defineInRange("chunksPerTick", 32, 1, 1024);
-        FREQUENCY_REFRESH_TICKS = common
-                .comment("While a linked lens is held, how often (in ticks) its frequency highlight is refreshed.")
-                .defineInRange("frequencyRefreshTicks", 40, 5, 1200);
+        REFRESH_TICKS = common
+                .comment("While a lens is held, how often (in ticks) its highlights are rescanned.")
+                .defineInRange("refreshTicks", 40, 5, 1200);
         common.pop();
         COMMON_SPEC = common.build();
     }

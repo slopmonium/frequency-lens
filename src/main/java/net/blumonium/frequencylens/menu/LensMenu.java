@@ -61,18 +61,22 @@ public class LensMenu extends AbstractContainerMenu {
         return filter.getItem(0);
     }
 
+    public InteractionHand getHand() {
+        return hand;
+    }
+
     /** Intercepts every interaction with the phantom slot so real items never move into it. */
     @Override
     public void clicked(int slotId, int button, ClickType clickType, Player player) {
         if (slotId == FILTER_SLOT) {
             switch (clickType) {
-                case PICKUP -> setFilter(getCarried());
-                case QUICK_MOVE, THROW -> setFilter(ItemStack.EMPTY);
+                case PICKUP -> applyFilter(getCarried());
+                case QUICK_MOVE, THROW -> applyFilter(ItemStack.EMPTY);
                 case SWAP -> {
                     if (button >= 0 && button < 9) {
-                        setFilter(player.getInventory().getItem(button));
+                        applyFilter(player.getInventory().getItem(button));
                     } else if (button == OFFHAND_SWAP_BUTTON) {
-                        setFilter(player.getOffhandItem());
+                        applyFilter(player.getOffhandItem());
                     }
                 }
                 default -> {
@@ -91,11 +95,11 @@ public class LensMenu extends AbstractContainerMenu {
     @Override
     public ItemStack quickMoveStack(Player player, int index) {
         if (index == FILTER_SLOT) {
-            setFilter(ItemStack.EMPTY);
+            applyFilter(ItemStack.EMPTY);
         } else if (index > FILTER_SLOT && index < slots.size()) {
             Slot slot = slots.get(index);
             if (slot.hasItem()) {
-                setFilter(slot.getItem());
+                applyFilter(slot.getItem());
             }
         }
         return ItemStack.EMPTY;
@@ -116,8 +120,13 @@ public class LensMenu extends AbstractContainerMenu {
         return LensData.isLens(player.getItemInHand(hand));
     }
 
-    private void setFilter(ItemStack source) {
-        ItemStack copy = source.isEmpty() ? ItemStack.EMPTY : source.copyWithCount(1);
+    /**
+     * Sets the phantom slot to the type of {@code source} (or clears it when empty). On the server this
+     * also stores the filter on the lens and restarts the item search. Used by slot clicks and by the
+     * recipe-viewer drag-and-drop packet.
+     */
+    public void applyFilter(ItemStack source) {
+        ItemStack copy = LensData.filterOf(source);
         filter.setItem(0, copy);
         if (player instanceof ServerPlayer serverPlayer) {
             ItemStack lens = serverPlayer.getItemInHand(hand);

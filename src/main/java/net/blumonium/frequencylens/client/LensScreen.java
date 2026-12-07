@@ -4,13 +4,14 @@ import net.blumonium.frequencylens.FrequencyLens;
 import net.blumonium.frequencylens.item.LensData;
 import net.blumonium.frequencylens.menu.LensMenu;
 import net.blumonium.frequencylens.network.HighlightChannel;
+import net.blumonium.frequencylens.network.LensNetwork;
+import net.blumonium.frequencylens.network.SetFilterPacket;
 import net.blumonium.frequencylens.scan.ScanManager;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 
@@ -68,7 +69,7 @@ public class LensScreen extends AbstractContainerScreen<LensMenu> {
         graphics.drawString(font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, 0x404040, false);
 
         centered(graphics, statusLine(), 66, STATUS_COLOR);
-        String frequency = LensData.getFrequency(minecraft.player.getItemInHand(handOfLens()));
+        String frequency = LensData.getFrequency(minecraft.player.getItemInHand(menu.getHand()));
         Component linked = frequency == null
                 ? Component.translatable("gui.frequencylens.unlinked")
                 : Component.translatable("gui.frequencylens.linked", LensData.shortFrequency(frequency));
@@ -87,13 +88,24 @@ public class LensScreen extends AbstractContainerScreen<LensMenu> {
             return Component.translatable("gui.frequencylens.searching", ".".repeat(dots));
         }
         if (entry.status() == HighlightState.Status.RESULT && !entry.positions().isEmpty()) {
-            return Component.translatable("gui.frequencylens.found", entry.positions().size(), entry.groups());
+            return Component.translatable("gui.frequencylens.found",
+                    LensData.count("drawers", entry.positions().size()),
+                    LensData.count("frequencies", entry.groups()));
         }
         return Component.translatable("gui.frequencylens.not_found");
     }
 
-    private InteractionHand handOfLens() {
-        return LensData.isLens(minecraft.player.getMainHandItem()) ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+    /**
+     * Asks the server to set the phantom slot. Used by recipe-viewer drag and drop (EMI), where the
+     * dropped stack is not a real item that could be clicked into the slot.
+     */
+    public void requestFilter(ItemStack stack) {
+        if (stack.isEmpty()) {
+            return;
+        }
+        ItemStack filter = LensData.filterOf(stack);
+        menu.applyFilter(filter); // immediate client-side feedback; the server's copy is authoritative
+        LensNetwork.sendToServer(new SetFilterPacket(menu.containerId, filter));
     }
 
     private void centered(GuiGraphics graphics, Component text, int y, int color) {

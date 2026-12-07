@@ -3,6 +3,7 @@ package net.blumonium.frequencylens.shots;
 import com.buuz135.functionalstorage.block.tile.EnderDrawerTile;
 import com.mojang.logging.LogUtils;
 import net.blumonium.frequencylens.FrequencyLens;
+import net.blumonium.frequencylens.network.HighlightChannel;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
@@ -138,18 +139,33 @@ public final class ShotDirector {
         step("shot: menu result", 2500, () -> shot("06_menu_result.png"));
         step("close menu", 500, () -> mc.player.closeContainer());
         step("shot: overview both", 2500, () -> shot("07_overview_frequency_and_item_search.png"));
-        step("select empty hand", 300, () -> mc.player.getInventory().selected = 1);
-        step("shot: empty hand", 1500, () -> shot("08_overview_empty_hand_item_search_only.png"));
+        // Lens in the offhand (torch in the main hand): both channels must still show.
+        step("swap lens to offhand", 300, this::swapOffhand);
+        step("hold torch in main hand", 300, () -> mc.player.getInventory().selected = 2);
+        step("shot: offhand", 2500, () -> shot("08_overview_lens_in_offhand.png"));
+        step("verify offhand", 10, () -> {
+            verify("offhand lens shows linked frequency (clicked + 8 linked = 9)", visible(HighlightChannel.FREQUENCY) == 9);
+            verify("offhand lens shows item search (6)", visible(HighlightChannel.ITEM_SEARCH) == 6);
+        });
+        // Lens put away: nothing may show.
+        step("lens back to main hand", 300, () -> mc.player.getInventory().selected = 0);
+        step("swap back", 300, this::swapOffhand);
+        step("select empty slot", 500, () -> mc.player.getInventory().selected = 1);
+        step("shot: stowed", 2500, () -> shot("09_overview_lens_stowed.png"));
+        step("verify stowed", 10, () -> {
+            verify("stowed lens hides linked frequency", visible(HighlightChannel.FREQUENCY) == 0);
+            verify("stowed lens hides item search", visible(HighlightChannel.ITEM_SEARCH) == 0);
+        });
         step("back to ground", 300, () -> {
             mc.player.getInventory().selected = 0;
             teleport(anchor, 0.0F, 18.0F);
         });
-        step("shot: ground both", 6000, () -> shot("09_ground_level_both.png"));
+        step("shot: ground both", 6000, () -> shot("10_ground_level_both.png"));
         step("open crafting", 500, this::openCraftingWithRecipe);
         step("park mouse 2", 2500, () -> setMouse(mc.mouseHandler, 0, 0));
-        step("shot: recipe", 1500, () -> shot("10_crafting_recipe.png"));
+        step("shot: recipe", 1500, () -> shot("11_crafting_recipe.png"));
         step("hover lens", 500, this::hoverHotbarLens);
-        step("shot: tooltip", 1500, () -> shot("11_tooltip.png"));
+        step("shot: tooltip", 1500, () -> shot("12_tooltip.png"));
         // --- behaviour checks (logged, no screenshots) ---
         step("close crafting", 1000, () -> mc.player.closeContainer());
         step("check: reopen lens menu", 800, () -> mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND));
@@ -169,6 +185,16 @@ public final class ShotDirector {
         step("verify search re-ran", 2500, () -> verify("item search active after shift-click",
                 net.blumonium.frequencylens.client.HighlightState.get(
                         net.blumonium.frequencylens.network.HighlightChannel.ITEM_SEARCH).positions().size() == 6));
+        // --- EMI drag and drop: a real EMI drag of a gold ingot released over the phantom slot ---
+        step("emi: start drag", 1000, this::startEmiDrag);
+        step("shot: emi dragging", 1500, () -> shot("13_emi_dragging_onto_slot.png"));
+        step("emi: release", 10, this::releaseEmiDrag);
+        step("verify emi filter", 1500, () -> verify("EMI drop sets the phantom slot (gold ingot)",
+                lensFilter().is(Items.GOLD_INGOT) && mc.player.getInventory().countItem(Items.GOLD_INGOT) == 0));
+        step("verify emi search", 1500, () -> verify("EMI-set filter searches (1 gold drawer)",
+                visible(HighlightChannel.ITEM_SEARCH) == 1));
+        step("emi: park mouse", 10, () -> setMouse(mc.mouseHandler, 0, 0));
+        step("shot: emi result", 800, () -> shot("14_emi_drop_result.png"));
         step("quit", 1500, mc::stop);
     }
 
@@ -271,6 +297,7 @@ public final class ShotDirector {
 
             player.getInventory().setItem(0, new ItemStack(FrequencyLens.FREQUENCY_LENS.get()));
             player.getInventory().setItem(9, new ItemStack(Items.DIAMOND, 5));
+            player.getInventory().setItem(2, new ItemStack(Items.TORCH, 16));
             player.getInventory().selected = 0;
             player.getAbilities().flying = true;
             player.onUpdateAbilities();
@@ -341,6 +368,52 @@ public final class ShotDirector {
             mc.player.swing(InteractionHand.MAIN_HAND);
         }
         LOG.info("[shots] useItemOn result: {}", interaction);
+    }
+
+    private int visible(HighlightChannel channel) {
+        return net.blumonium.frequencylens.client.HighlightRenderer.visiblePositions(channel).size();
+    }
+
+    /** Presses the swap-offhand key's action (same packet the F key sends). */
+    private void swapOffhand() {
+        Minecraft mc = Minecraft.getInstance();
+        mc.player.connection.send(new net.minecraft.network.protocol.game.ServerboundPlayerActionPacket(
+                net.minecraft.network.protocol.game.ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND,
+                BlockPos.ZERO, Direction.DOWN));
+    }
+
+    private double[] filterSlotGuiCenter() {
+        Minecraft mc = Minecraft.getInstance();
+        var screen = (net.blumonium.frequencylens.client.LensScreen) mc.screen;
+        return new double[]{screen.getGuiLeft() + net.blumonium.frequencylens.menu.LensMenu.FILTER_X + 8,
+                screen.getGuiTop() + net.blumonium.frequencylens.menu.LensMenu.FILTER_Y + 8};
+    }
+
+    private void startEmiDrag() {
+        Minecraft mc = Minecraft.getInstance();
+        if (!(mc.screen instanceof net.blumonium.frequencylens.client.LensScreen)) {
+            LOG.warn("[shots] lens screen not open for EMI test: {}", mc.screen);
+            return;
+        }
+        // EMI sets pressedStack on mouse-down over its item list, then draggedStack once the mouse moves.
+        var gold = dev.emi.emi.api.stack.EmiStack.of(new ItemStack(Items.GOLD_INGOT));
+        try {
+            Field pressed = dev.emi.emi.screen.EmiScreenManager.class.getDeclaredField("pressedStack");
+            pressed.setAccessible(true);
+            pressed.set(null, gold);
+        } catch (ReflectiveOperationException e) {
+            LOG.warn("[shots] could not set EMI pressedStack", e);
+        }
+        dev.emi.emi.screen.EmiScreenManager.draggedStack = gold;
+        double[] c = filterSlotGuiCenter();
+        double scale = mc.getWindow().getGuiScale();
+        setMouse(mc.mouseHandler, c[0] * scale, c[1] * scale);
+    }
+
+    private void releaseEmiDrag() {
+        double[] c = filterSlotGuiCenter();
+        boolean handled = dev.emi.emi.screen.EmiScreenManager.mouseReleased(c[0], c[1], 0);
+        LOG.info("[shots] EMI mouseReleased handled={}", handled);
     }
 
     private ItemStack lensFilter() {

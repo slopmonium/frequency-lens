@@ -82,6 +82,9 @@ repositories {
 dependencies {
     modImplementation "maven.modrinth:functional-storage:${functionalstorage_version}"
     modImplementation "maven.modrinth:titanium:${titanium_version}"
+    // EMI is optional: compile against it, and load it in development runs to test the integration.
+    modCompileOnly "maven.modrinth:emi:${emi_version}"
+    modRuntimeOnly "maven.modrinth:emi:${emi_version}"
 }
 
 var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {

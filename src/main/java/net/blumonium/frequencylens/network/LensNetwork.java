@@ -33,6 +33,15 @@ public final class LensNetwork {
                 HighlightDrawersPacket::decode,
                 HighlightDrawersPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(1, SetFilterPacket.class,
+                SetFilterPacket::encode,
+                SetFilterPacket::decode,
+                SetFilterPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+    }
+
+    public static void sendToServer(Object packet) {
+        CHANNEL.sendToServer(packet);
     }
 
     public static void sendTo(ServerPlayer player, Object packet) {

@@ -50,8 +50,16 @@ public final class LensData {
         if (filter.isEmpty()) {
             stack.removeTagKey(TAG_FILTER);
         } else {
-            stack.getOrCreateTag().put(TAG_FILTER, filter.copyWithCount(1).save(new CompoundTag()));
+            stack.getOrCreateTag().put(TAG_FILTER, filterOf(filter).save(new CompoundTag()));
         }
+    }
+
+    /**
+     * The filter matches by item type, so only the type is kept: a 1-count stack with no NBT. This also
+     * stops a client from storing an arbitrary NBT payload on the lens through the filter packet.
+     */
+    public static ItemStack filterOf(ItemStack source) {
+        return source.isEmpty() ? ItemStack.EMPTY : new ItemStack(source.getItem());
     }
 
     /** The frequency of a linked lens held in either hand (main hand first), or null. */
@@ -67,6 +75,26 @@ public final class LensData {
             }
         }
         return null;
+    }
+
+    /** The filter of a lens with a filter set, held in either hand (main hand first), or empty. */
+    public static ItemStack heldFilter(Player player) {
+        for (InteractionHand hand : InteractionHand.values()) {
+            ItemStack stack = player.getItemInHand(hand);
+            if (isLens(stack)) {
+                ItemStack filter = getFilter(stack);
+                if (!filter.isEmpty()) {
+                    return filter;
+                }
+            }
+        }
+        return ItemStack.EMPTY;
+    }
+
+    /** "1 drawer" / "3 drawers" style count, using the lang keys {@code frequencylens.count.<noun>.one/many}. */
+    public static net.minecraft.network.chat.MutableComponent count(String noun, int count) {
+        return net.minecraft.network.chat.Component.translatable(
+                "frequencylens.count." + noun + (count == 1 ? ".one" : ".many"), count);
     }
 
     /** Short, human-readable form of a frequency id (Functional Storage uses UUID strings). */
