@@ -110,7 +110,7 @@ Requires JDK 17+.
 ./gradlew build
 ```
 
-The mod jar is written to `build/libs/frequencylens-1.0.0.jar`. `./gradlew runClient` starts a
+The mod jar is written to `build/libs/frequencylens-<version>.jar`. `./gradlew runClient` starts a
 development client with Functional Storage, Titanium, EMI and GregTech (StarT fork).
 
 GregTech is a **development-only** dependency. It is compiled against and loaded in dev runs, but it is
@@ -128,8 +128,8 @@ runs, and uploads it as a workflow artifact.
 To publish a release, push a version tag:
 
 ```
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 The workflow builds with the tag's version (`v1.2.3` builds `frequencylens-1.2.3.jar`, overriding
