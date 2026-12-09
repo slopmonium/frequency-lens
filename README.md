@@ -4,6 +4,12 @@ A small add-on for [Functional Storage](https://modrinth.com/mod/functional-stor
 With the [StarT fork of GregTech CEu Modern](https://github.com/StarT-Dev-Team/GTM-StarT-Fork) installed, it
 also works with GregTech's **Ender Item Link** and **Ender Fluid Link** covers.
 
+![Ender Drawers on the lens's linked frequency outlined in purple, and storage holding the searched item in gold](docs/screenshots/ground-linked-and-search.jpg)
+
+*Purple: the Ender Drawers on the lens's linked frequency, including ones behind blocks. Gold: everything
+holding the item the lens is searching for (diamonds). The drawers on either side share a different
+frequency that holds diamonds, and the thin gold plates are GregTech Ender Item Links holding them too.*
+
 ## Features
 
 ### Linked frequency
@@ -17,6 +23,15 @@ also works with GregTech's **Ender Item Link** and **Ender Fluid Link** covers.
   geometry, so drawers behind walls, inside buildings or underground are visible. The highlight
   refreshes every 2 seconds and disappears as soon as you put the lens away.
 * **Sneak + right-click the air** to unlink the lens.
+
+![Overview from above: purple and gold outlines show through trees, terrain and a stone hut](docs/screenshots/overview-through-terrain.jpg)
+
+*From above, the outlines show through trees, terrain and walls, including drawers buried underground.*
+
+![A lens linked to a GregTech Ender Item Link: the covers on that channel are outlined as purple plates](docs/screenshots/gregtech-ender-links.jpg)
+
+*Linked to a GregTech Ender Item Link: each cover on that channel is outlined as a plate on the face it
+sits on.*
 
 ### Item and fluid search
 * **Right-click the air** to open the lens menu. It has one *phantom* filter slot.
@@ -37,6 +52,21 @@ also works with GregTech's **Ender Item Link** and **Ender Fluid Link** covers.
 * Like the purple outlines, gold outlines are only drawn while you hold the lens, and they refresh
   every 2 seconds while you do.
 
+<p>
+  <img src="docs/screenshots/menu-item-search.png" alt="Lens menu searching for diamonds: 9 places, 3 frequencies" width="380">
+  <img src="docs/screenshots/menu-fluid-search.png" alt="Lens menu searching for lava: 2 places, 1 frequency" width="380">
+</p>
+
+*The lens menu searching for an item (diamonds) and for a fluid (lava, set by right-clicking with a
+lava bucket).*
+
+<img src="docs/screenshots/menu-search-in-toggles.png" alt="Search in toggles with Ender Item Links crossed out and its tooltip" width="570">
+
+*The **Search in** toggles with Ender Item Links skipped: the diamond search drops from 9 places to the
+6 drawers.*
+
+<img src="docs/screenshots/tooltip.png" alt="Lens tooltip showing the linked frequency and the search filter" width="570">
+
 ## Recipe (shaped)
 
 ```
@@ -44,6 +74,8 @@ also works with GregTech's **Ender Item Link** and **Ender Fluid Link** covers.
  G E G      G = any glass pane (forge:glass_panes)
  S . .      E = Eye of Ender     S = stick (forge:rods/wooden)
 ```
+
+<img src="docs/screenshots/recipe.png" alt="The Frequency Lens recipe in a crafting table" width="373">
 
 ## Requirements
 
@@ -143,7 +175,8 @@ frequencies and GregTech hulls carrying Ender Item/Fluid Link covers. It then dr
 link the lens, open the menu, set the phantom slot and take screenshots. It also logs PASS/FAIL
 checks: offhand and put-away visibility, clearing, shift-click, the locked slot, real EMI drag and drop
 of an item and of a fluid, the storage-kind toggles, a bucket-set fluid search, and linking to a
-GregTech cover. It is never included in the release jar.
+GregTech cover. It is never included in the release jar. The screenshots in this README come from
+it (cropped, in `docs/screenshots`).
 
 ```
 xvfb-run -s "-screen 0 1600x900x24 +extension GLX" ./gradlew runScreenshots
