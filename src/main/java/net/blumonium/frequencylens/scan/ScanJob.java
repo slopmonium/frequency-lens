@@ -12,9 +12,9 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.function.Predicate;
 
 /**
@@ -35,7 +35,8 @@ public final class ScanJob {
     private int cursor;
 
     private final List<HighlightTarget> found = new ArrayList<>();
-    private final Set<String> frequencies = new HashSet<>();
+    /** Frequency key to its group index, in the order they were first found. */
+    private final Map<String, Integer> groups = new LinkedHashMap<>();
 
     public ScanJob(HighlightChannel channel, String key, ResourceKey<Level> dimension, BlockPos center,
                    int chunkRadius, Predicate<Candidate> matcher) {
@@ -90,13 +91,13 @@ public final class ScanJob {
 
     private void offer(Candidate candidate) {
         if (found.size() < HighlightPacket.MAX_TARGETS && matcher.test(candidate)) {
-            found.add(new HighlightTarget(candidate.pos(), candidate.face()));
-            frequencies.add(candidate.frequency());
+            int group = groups.computeIfAbsent(candidate.frequency(), f -> groups.size());
+            found.add(new HighlightTarget(candidate.pos(), candidate.face(), group));
         }
     }
 
     public HighlightPacket result() {
-        return new HighlightPacket(channel, HighlightPacket.Status.RESULT, key, frequencies.size(),
+        return new HighlightPacket(channel, HighlightPacket.Status.RESULT, key, List.copyOf(groups.keySet()),
                 List.copyOf(found));
     }
 
@@ -105,6 +106,6 @@ public final class ScanJob {
     }
 
     public int frequencyCount() {
-        return frequencies.size();
+        return groups.size();
     }
 }

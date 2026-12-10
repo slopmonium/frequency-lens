@@ -23,14 +23,17 @@ import net.minecraftforge.fml.common.Mod;
 import org.joml.Matrix4f;
 
 import java.util.List;
+import java.util.function.IntFunction;
 
 /** Draws highlighted storages (whole blocks, or covers on a block face) on top of the world, ignoring depth. */
 @Mod.EventBusSubscriber(modid = FrequencyLens.MOD_ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class HighlightRenderer {
     /** Ender purple: storages on the lens's linked frequency. */
     private static final float[] FREQUENCY_COLOR = {0.80F, 0.35F, 1.00F};
-    /** Gold: storages whose shared contents hold the filter item or fluid. */
-    private static final float[] ITEM_COLOR = {1.00F, 0.78F, 0.18F};
+    /**
+     * Search matches get one colour per frequency (see {@link FrequencyColors}); gold is the fallback.
+     */
+    private static final int SEARCH_FALLBACK_COLOR = 0xFFC72E;
     /** Thickness of the box drawn for a cover; GregTech covers are thin plates on a block face. */
     private static final double COVER_DEPTH = 0.125D;
 
@@ -66,15 +69,16 @@ public final class HighlightRenderer {
         if (LensConfig.FILL_BOXES.get()) {
             VertexConsumer fill = buffers.getBuffer(LensRenderTypes.FILL_THROUGH_WALLS);
             Matrix4f matrix = poseStack.last().pose();
-            addFills(fill, matrix, frequencyDrawers, camera, maxDistanceSq, FREQUENCY_COLOR, 0.004D, fillAlpha);
-            addFills(fill, matrix, itemDrawers, camera, maxDistanceSq, ITEM_COLOR, 0.012D, fillAlpha);
+            addFills(fill, matrix, frequencyDrawers, camera, maxDistanceSq, group -> FREQUENCY_COLOR, 0.004D,
+                    fillAlpha);
+            addFills(fill, matrix, itemDrawers, camera, maxDistanceSq, searchColors(), 0.012D, fillAlpha);
             buffers.endBatch(LensRenderTypes.FILL_THROUGH_WALLS);
         }
 
         VertexConsumer lines = buffers.getBuffer(LensRenderTypes.OUTLINE_THROUGH_WALLS);
-        addOutlines(poseStack, lines, frequencyDrawers, camera, maxDistanceSq, FREQUENCY_COLOR, 0.006D);
+        addOutlines(poseStack, lines, frequencyDrawers, camera, maxDistanceSq, group -> FREQUENCY_COLOR, 0.006D);
         // Search matches are drawn slightly larger so both outlines stay visible on the same storage.
-        addOutlines(poseStack, lines, itemDrawers, camera, maxDistanceSq, ITEM_COLOR, 0.05D);
+        addOutlines(poseStack, lines, itemDrawers, camera, maxDistanceSq, searchColors(), 0.05D);
         buffers.endBatch(LensRenderTypes.OUTLINE_THROUGH_WALLS);
 
         poseStack.popPose();
@@ -106,19 +110,40 @@ public final class HighlightRenderer {
         HighlightState.clearAll();
     }
 
+    /** Each search match's frequency colour, as {r, g, b}. */
+    private static IntFunction<float[]> searchColors() {
+        HighlightState.Entry entry = HighlightState.get(HighlightChannel.SEARCH);
+        float[][] cache = new float[entry.groups()][];
+        return group -> {
+            if (group < 0 || group >= cache.length) {
+                return rgb(SEARCH_FALLBACK_COLOR);
+            }
+            if (cache[group] == null) {
+                cache[group] = rgb(entry.color(group, SEARCH_FALLBACK_COLOR));
+            }
+            return cache[group];
+        };
+    }
+
+    private static float[] rgb(int color) {
+        return new float[] {(color >> 16 & 0xFF) / 255.0F, (color >> 8 & 0xFF) / 255.0F, (color & 0xFF) / 255.0F};
+    }
+
     private static void addOutlines(PoseStack poseStack, VertexConsumer lines, List<HighlightTarget> targets,
-                                    Vec3 camera, double maxDistanceSq, float[] c, double inflate) {
+                                    Vec3 camera, double maxDistanceSq, IntFunction<float[]> colors, double inflate) {
         for (HighlightTarget target : targets) {
             if (target.pos().distToCenterSqr(camera) <= maxDistanceSq) {
+                float[] c = colors.apply(target.group());
                 LevelRenderer.renderLineBox(poseStack, lines, box(target).inflate(inflate), c[0], c[1], c[2], 1.0F);
             }
         }
     }
 
     private static void addFills(VertexConsumer buffer, Matrix4f matrix, List<HighlightTarget> targets, Vec3 camera,
-                                 double maxDistanceSq, float[] c, double inflate, float alpha) {
+                                 double maxDistanceSq, IntFunction<float[]> colors, double inflate, float alpha) {
         for (HighlightTarget target : targets) {
             if (target.pos().distToCenterSqr(camera) <= maxDistanceSq) {
+                float[] c = colors.apply(target.group());
                 addFilledBox(buffer, matrix, box(target).inflate(inflate), c[0], c[1], c[2], alpha);
             }
         }

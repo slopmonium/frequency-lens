@@ -241,6 +241,27 @@ public final class ShotDirector {
         step("shot: item links skipped", 300, () -> shot("15_menu_item_links_skipped.png"));
         step("sources: search item links again", 300, () -> lensScreen().toggleSource(SourceType.ENDER_ITEM_LINK));
         check("re-enabling Ender Item Links finds them again (9)", 15000, () -> visible(HighlightChannel.SEARCH) == 9);
+        // --- one colour per frequency in a search result ---
+        check("diamond result spans several frequencies, each with its own colour", 1000, () -> {
+            var entry = net.blumonium.frequencylens.client.HighlightState.get(HighlightChannel.SEARCH);
+            long distinct = java.util.Arrays.stream(entry.colors()).distinct().count();
+            LOG.info("[shots] diamond frequencies {} colours {}", entry.frequencies(),
+                    java.util.Arrays.stream(entry.colors()).mapToObj(c -> String.format("%06X", c)).toList());
+            return entry.groups() >= 2 && distinct == entry.groups();
+        });
+        check("every target on one frequency shares that frequency's group", 1000, () -> {
+            var entry = net.blumonium.frequencylens.client.HighlightState.get(HighlightChannel.SEARCH);
+            return entry.targets().stream().allMatch(t -> t.group() >= 0 && t.group() < entry.groups())
+                    && java.util.Arrays.stream(entry.counts()).sum() == entry.targets().size();
+        });
+        step("legend: hover status line", 300, this::hoverStatus);
+        check("hovering the status line shows a colour key line per frequency", 3000, () -> {
+            var legend = lensScreen().legendTooltip();
+            var entry = net.blumonium.frequencylens.client.HighlightState.get(HighlightChannel.SEARCH);
+            return legend != null && legend.size() == entry.groups() + 1;
+        });
+        step("shot: legend", 500, () -> shot("15b_menu_frequency_legend.png"));
+        step("legend: park mouse", 10, () -> setMouse(mc.mouseHandler, 0, 0));
         // --- fluid search: right-click the phantom slot with a lava bucket ---
         step("fluid: pick up lava bucket", 300, () -> click(2));
         step("fluid: right-click phantom slot", 300, () -> mc.gameMode.handleInventoryMouseClick(
@@ -504,6 +525,13 @@ public final class ShotDirector {
 
     private net.blumonium.frequencylens.client.LensScreen lensScreen() {
         return (net.blumonium.frequencylens.client.LensScreen) Minecraft.getInstance().screen;
+    }
+
+    private void hoverStatus() {
+        Minecraft mc = Minecraft.getInstance();
+        int[] c = lensScreen().statusCenter();
+        double scale = mc.getWindow().getGuiScale();
+        setMouse(mc.mouseHandler, c[0] * scale, c[1] * scale);
     }
 
     private void hoverToggle(SourceType type) {

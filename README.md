@@ -4,11 +4,12 @@ A small add-on for [Functional Storage](https://modrinth.com/mod/functional-stor
 With the [StarT fork of GregTech CEu Modern](https://github.com/StarT-Dev-Team/GTM-StarT-Fork) installed, it
 also works with GregTech's **Ender Item Link** and **Ender Fluid Link** covers.
 
-![Ender Drawers on the lens's linked frequency outlined in purple, and storage holding the searched item in gold](docs/screenshots/ground-linked-and-search.jpg)
+![Ender Drawers on the lens's linked frequency outlined in purple, and storage holding the searched item outlined in one colour per frequency](docs/screenshots/ground-linked-and-search.jpg)
 
-*Purple: the Ender Drawers on the lens's linked frequency, including ones behind blocks. Gold: everything
-holding the item the lens is searching for (diamonds). The drawers on either side share a different
-frequency that holds diamonds, and the thin gold plates are GregTech Ender Item Links holding them too.*
+*Purple: the Ender Drawers on the lens's linked frequency, including ones behind blocks. The other
+colours show everything holding the item the lens is searching for (diamonds), one colour per
+frequency. The cyan drawers on either side share one frequency, the blue ones another, and the red
+plates are GregTech Ender Item Links on a third.*
 
 ## Features
 
@@ -23,7 +24,7 @@ frequency that holds diamonds, and the thin gold plates are GregTech Ender Item 
   refreshes every 2 seconds and disappears as soon as you put the lens away.
 * **Sneak + right-click the air** to unlink the lens.
 
-![Overview from above: purple and gold outlines show through trees, terrain and a stone hut](docs/screenshots/overview-through-terrain.jpg)
+![Overview from above: purple outlines and per-frequency search outlines show through trees, terrain and a stone hut](docs/screenshots/overview-through-terrain.jpg)
 
 *From above, the outlines show through trees, terrain and walls, including drawers buried underground.*
 
@@ -67,8 +68,15 @@ the Ender Item Link on top of the tank.*
   item links, fluids for fluid links.
 * When a filter is set, the lens searches the nearby ender storage (within the server's view distance).
   While you hold that lens in either hand, every storage whose shared contents hold the item or fluid
-  gets a **gold outline**. The menu and the action bar show how many places and frequencies were found.
-* Like the purple outlines, gold outlines are only drawn while you hold the lens, and they refresh
+  gets an outline. The menu and the action bar show how many places and frequencies were found.
+* **Each frequency in the result gets its own colour**, so you can tell which matches share contents.
+  Colours come from a palette of bright, well-separated hues: gold, cyan, red, lime, blue, orange,
+  pink, mint and white. Purple is never used, since it means the linked frequency. A frequency keeps
+  the same colour from one search to the next where it can. Two frequencies in one result never share
+  a colour while the palette lasts; past nine frequencies, extra hues are added.
+* **Hover the "places, frequencies" line** in the menu for the colour key. It lists each frequency in
+  its colour, with how many places are on it.
+* Like the purple outlines, search outlines are only drawn while you hold the lens, and they refresh
   every 2 seconds while you do.
 
 <p>
@@ -78,6 +86,10 @@ the Ender Item Link on top of the tank.*
 
 *The lens menu searching for an item (diamonds) and for a fluid (lava, set by right-clicking with a
 lava bucket).*
+
+<img src="docs/screenshots/menu-frequency-legend.png" alt="Hovering the result line shows the colour key: each frequency in its outline colour with its number of places" width="570">
+
+*Hovering the result line shows the colour key for the diamond search.*
 
 <img src="docs/screenshots/menu-search-in-toggles.png" alt="Search in toggles with Ender Item Links crossed out and its tooltip" width="570">
 
@@ -154,6 +166,9 @@ The mod must be installed on both the client and the server.
   render types that turn depth testing off, so they show through the world. Each colour is drawn only
   while a lens held in either hand matches it (`HighlightRenderer#visibleTargets`). A search result is
   tagged with its filter and selected kinds, so changing either hides the old result at once.
+  Each search target carries the index of its frequency in the result's frequency list. The client
+  picks the colours (`client/FrequencyColors`): each key hashes to a preferred palette slot, and
+  collisions are resolved in key order, so the colours don't depend on scan order.
 * **Menu texture.** The top panel is `assets/frequencylens/textures/gui/frequency_lens.png`, generated
   by `tools/gen_gui_texture.py`. The player-inventory section below it is drawn at runtime from
   Minecraft's own `generic_54.png`, so it always matches vanilla and any resource pack.
@@ -196,12 +211,13 @@ generated release notes.
 
 `src/screenshots` holds a separate dev-only mod. It builds a demo world with Ender Drawers on several
 frequencies and GregTech hulls carrying Ender Item/Fluid Link covers. It then drives the real client to
-link the lens, open the menu, set the phantom slot and take screenshots. It also logs PASS/FAIL
-checks: offhand and put-away visibility, clearing, shift-click, the locked slot, real EMI drag and drop
-of an item and of a fluid, the storage-kind toggles, a bucket-set fluid search, linking to a
-GregTech cover, and the face grid (the centre and an edge cell link to the right covers; a cell with no
-link leaves the lens alone and doesn't open the machine). It is never included in the release jar. The screenshots in this README come from
-it (cropped, in `docs/screenshots`).
+link the lens, open the menu, set the phantom slot and take screenshots. It also logs PASS/FAIL checks:
+offhand and put-away visibility, clearing, shift-click, the locked slot, real EMI drag and drop of an
+item and of a fluid, the storage-kind toggles, per-frequency search colours and the colour key, a
+bucket-set fluid search, linking to a GregTech cover, and the face grid (the centre and an edge cell
+link to the right covers; a cell with no link leaves the lens alone and doesn't open the machine). It is
+never included in the release jar. The screenshots in this README come from it (cropped, in
+`docs/screenshots`).
 
 ```
 xvfb-run -s "-screen 0 1600x900x24 +extension GLX" ./gradlew runScreenshots

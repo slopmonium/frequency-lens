@@ -60,6 +60,8 @@ public class LensScreen extends AbstractContainerScreen<LensMenu> {
 
     private static final int TITLE_COLOR = 0xEAD9FF;
     private static final int STATUS_COLOR = 0xFFD45A;
+    private static final int STATUS_Y = 66;
+    private static final int LEGEND_MAX_LINES = 12;
     private static final int DIM_COLOR = 0xB49AD6;
 
     private final List<SourceType> toggles = SourceType.available();
@@ -86,8 +88,11 @@ public class LensScreen extends AbstractContainerScreen<LensMenu> {
         renderTooltip(graphics, mouseX, mouseY);
 
         SourceType toggle = toggleAt(mouseX, mouseY);
+        List<Component> legend = isStatusHovered(mouseX, mouseY) ? legendTooltip() : null;
         if (toggle != null) {
             graphics.renderComponentTooltip(font, toggleTooltip(toggle), mouseX, mouseY);
+        } else if (legend != null) {
+            graphics.renderComponentTooltip(font, legend, mouseX, mouseY);
         } else if (hoveredSlot != null && hoveredSlot.index == LensMenu.FILTER_SLOT && menu.getCarried().isEmpty()) {
             LensFilter filter = menu.getFilter();
             if (filter != null && filter.kind() == LensFilter.Kind.FLUID) {
@@ -142,7 +147,7 @@ public class LensScreen extends AbstractContainerScreen<LensMenu> {
         graphics.drawString(font, title, titleLabelX, titleLabelY, TITLE_COLOR, false);
         graphics.drawString(font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, 0x404040, false);
 
-        centered(graphics, statusLine(), 66, STATUS_COLOR);
+        centered(graphics, statusLine(), STATUS_Y, STATUS_COLOR);
         String frequency = LensData.getFrequency(minecraft.player.getItemInHand(menu.getHand()));
         Component linked = frequency == null
                 ? Component.translatable("gui.frequencylens.unlinked")
@@ -190,6 +195,57 @@ public class LensScreen extends AbstractContainerScreen<LensMenu> {
                     LensData.count("frequencies", entry.groups()));
         }
         return Component.translatable("gui.frequencylens.not_found");
+    }
+
+    /** Screen coordinates of the middle of the status line (used by the dev screenshot harness). */
+    public int[] statusCenter() {
+        return new int[] {leftPos + imageWidth / 2, topPos + STATUS_Y + font.lineHeight / 2};
+    }
+
+    private boolean isStatusHovered(int mouseX, int mouseY) {
+        int width = font.width(statusLine());
+        int x = leftPos + (imageWidth - width) / 2;
+        int y = topPos + STATUS_Y;
+        return mouseX >= x - 2 && mouseX < x + width + 2 && mouseY >= y - 2 && mouseY < y + font.lineHeight + 1;
+    }
+
+    /**
+     * The search result's colour key: one line per frequency, most places first, each with a swatch in the
+     * colour its storages are outlined in. Null when there is no result to explain.
+     */
+    @Nullable
+    public List<Component> legendTooltip() {
+        LensFilter filter = menu.getFilter();
+        HighlightState.Entry entry = HighlightState.get(HighlightChannel.SEARCH);
+        if (filter == null || entry.status() != HighlightState.Status.RESULT || entry.targets().isEmpty()
+                || !entry.key().equals(LensData.searchKey(filter, menu.getSources()))) {
+            return null;
+        }
+        List<Integer> groups = new ArrayList<>();
+        for (int i = 0; i < entry.groups(); i++) {
+            groups.add(i);
+        }
+        groups.sort((a, b) -> entry.counts()[b] != entry.counts()[a]
+                ? Integer.compare(entry.counts()[b], entry.counts()[a])
+                : entry.frequencies().get(a).compareTo(entry.frequencies().get(b)));
+
+        List<Component> lines = new ArrayList<>();
+        lines.add(Component.translatable("gui.frequencylens.legend", filter.displayName()));
+        int shown = Math.min(groups.size(), LEGEND_MAX_LINES);
+        for (int i = 0; i < shown; i++) {
+            int group = groups.get(i);
+            int color = entry.color(group, 0xFFFFFF);
+            lines.add(Component.literal("\u25A0 ").withStyle(style -> style.withColor(color))
+                    .append(Frequencies.describe(entry.frequencies().get(group)).copy()
+                            .withStyle(style -> style.withColor(color)))
+                    .append(Component.literal("  ").append(LensData.count("places", entry.counts()[group]))
+                            .withStyle(ChatFormatting.GRAY)));
+        }
+        if (groups.size() > shown) {
+            lines.add(Component.translatable("gui.frequencylens.legend_more", groups.size() - shown)
+                    .withStyle(ChatFormatting.DARK_GRAY));
+        }
+        return lines;
     }
 
     private List<Component> toggleTooltip(SourceType type) {

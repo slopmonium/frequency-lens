@@ -10,6 +10,8 @@
   "gui.frequencylens.insert": "Insert an item or fluid to search",
   "gui.frequencylens.searching": "Searching%s",
   "gui.frequencylens.found": "%s, %s",
+  "gui.frequencylens.legend": "%s, by frequency:",
+  "gui.frequencylens.legend_more": "…and %s more",
   "gui.frequencylens.not_found": "Not in any nearby ender storage",
   "gui.frequencylens.no_sources.item": "No item storage selected below",
   "gui.frequencylens.no_sources.fluid": "No fluid storage selected below",
