@@ -1,8 +1,8 @@
 package net.blumonium.frequencylens.scan;
 
 import net.blumonium.frequencylens.FrequencyLens;
-import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraftforge.fml.ModList;
 import org.jetbrains.annotations.Nullable;
 
@@ -51,9 +51,9 @@ public final class Sources {
     }
 
     @Nullable
-    public static SourceProvider linkable(BlockEntity blockEntity, Direction face) {
+    public static SourceProvider linkable(BlockEntity blockEntity, BlockHitResult hit) {
         for (SourceProvider provider : providers()) {
-            if (provider.isLinkable(blockEntity, face)) {
+            if (provider.isLinkable(blockEntity, hit)) {
                 return provider;
             }
         }

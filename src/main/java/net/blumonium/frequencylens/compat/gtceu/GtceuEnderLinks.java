@@ -17,7 +17,9 @@ import net.blumonium.frequencylens.scan.LensFilter;
 import net.blumonium.frequencylens.scan.SourceProvider;
 import net.blumonium.frequencylens.scan.SourceType;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraftforge.items.IItemHandler;
 import org.jetbrains.annotations.Nullable;
 
@@ -59,53 +61,38 @@ public final class GtceuEnderLinks implements SourceProvider {
         }
     }
 
+    /** Every cover-capable block takes the click, so a face without a link explains itself. */
     @Override
-    public boolean isLinkable(BlockEntity blockEntity, Direction face) {
-        return linkCover(blockEntity, face) != null;
+    public boolean isLinkable(BlockEntity blockEntity, BlockHitResult hit) {
+        return coverable(blockEntity) != null;
     }
 
     @Override
-    @Nullable
-    public String frequencyAt(BlockEntity blockEntity, Direction face) {
-        AbstractEnderLinkCover<?> cover = linkCover(blockEntity, face);
-        if (cover == null) {
-            return null;
+    public LinkAttempt link(BlockEntity blockEntity, BlockHitResult hit) {
+        ICoverable coverable = coverable(blockEntity);
+        Direction side = coverable == null ? null : ICoverable.traceCoverSide(hit);
+        CoverBehavior cover = side == null ? null : coverable.getCoverAtSide(side);
+        if (side == null) {
+            return LinkAttempt.failed("message.frequencylens.no_link_on_face", "?");
+        }
+        if (!isItemOrFluidLink(cover)) {
+            return LinkAttempt.failed("message.frequencylens.no_link_on_face",
+                    Component.translatable("frequencylens.side." + side.getName()));
         }
         Candidate candidate = candidate(blockEntity, cover);
-        return candidate == null ? null : candidate.frequency();
+        return candidate == null
+                ? LinkAttempt.failed("message.frequencylens.no_frequency")
+                : LinkAttempt.linked(candidate.frequency());
     }
 
-    /** The ender item/fluid link on the clicked face, or else the only one on the block. */
-    @Nullable
-    private static AbstractEnderLinkCover<?> linkCover(BlockEntity blockEntity, Direction face) {
-        ICoverable coverable = coverable(blockEntity);
-        if (coverable == null) {
-            return null;
-        }
-        CoverBehavior clicked = coverable.getCoverAtSide(face);
-        if (isItemOrFluidLink(clicked)) {
-            return (AbstractEnderLinkCover<?>) clicked;
-        }
-        AbstractEnderLinkCover<?> only = null;
-        for (CoverBehavior cover : coverable.getCovers()) {
-            if (isItemOrFluidLink(cover)) {
-                if (only != null) {
-                    return null; // several links and none clicked directly: ambiguous
-                }
-                only = (AbstractEnderLinkCover<?>) cover;
-            }
-        }
-        return only;
-    }
-
-    private static boolean isItemOrFluidLink(@Nullable CoverBehavior cover) {
+    public static boolean isItemOrFluidLink(@Nullable CoverBehavior cover) {
         return cover instanceof EnderItemLinkCover || cover instanceof EnderFluidLinkCover;
     }
 
     @Nullable
-    private static ICoverable coverable(BlockEntity blockEntity) {
+    public static ICoverable coverable(@Nullable BlockEntity blockEntity) {
         // Only GregTech's own block entities carry covers; skip the capability lookup for everything else.
-        if (!(blockEntity instanceof MetaMachineBlockEntity) && !(blockEntity instanceof PipeBlockEntity<?, ?>)
+        if (blockEntity == null || !(blockEntity instanceof MetaMachineBlockEntity) && !(blockEntity instanceof PipeBlockEntity<?, ?>)
                 || blockEntity.isRemoved()) {
             return null;
         }

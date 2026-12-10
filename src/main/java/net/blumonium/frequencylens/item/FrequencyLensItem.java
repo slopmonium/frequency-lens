@@ -22,6 +22,7 @@ import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraftforge.network.NetworkHooks;
 import org.jetbrains.annotations.Nullable;
 
@@ -34,8 +35,9 @@ public class FrequencyLensItem extends Item {
     }
 
     /**
-     * Right-clicking an ender storage (an Ender Drawer, or a block with an Ender Item/Fluid Link cover)
-     * links the lens to its frequency. This runs before the block's own click handling, which would
+     * Right-clicking an ender storage links the lens to its frequency: an Ender Drawer from any face, or
+     * the Ender Item/Fluid Link cover on the GregTech grid face that was clicked (as with a wrench, the
+     * centre of a face is that face, its edges the neighbouring faces and its corners the back face). This runs before the block's own click handling, which would
      * otherwise try to insert the lens into the drawer or open the machine.
      */
     @Override
@@ -43,7 +45,9 @@ public class FrequencyLensItem extends Item {
         Level level = context.getLevel();
         BlockPos pos = context.getClickedPos();
         BlockEntity blockEntity = level.getBlockEntity(pos);
-        SourceProvider provider = blockEntity == null ? null : Sources.linkable(blockEntity, context.getClickedFace());
+        BlockHitResult hit = new BlockHitResult(context.getClickLocation(), context.getClickedFace(), pos,
+                context.isInside());
+        SourceProvider provider = blockEntity == null ? null : Sources.linkable(blockEntity, hit);
         if (provider == null) {
             return InteractionResult.PASS;
         }
@@ -54,10 +58,13 @@ public class FrequencyLensItem extends Item {
             return InteractionResult.PASS;
         }
 
-        String frequency = provider.frequencyAt(blockEntity, context.getClickedFace());
+        SourceProvider.LinkAttempt attempt = provider.link(blockEntity, hit);
+        String frequency = attempt.frequency();
         if (frequency == null) {
-            player.displayClientMessage(
-                    Component.translatable("message.frequencylens.no_frequency").withStyle(ChatFormatting.RED), true);
+            // Consume the click either way, so a miss never opens the block's own GUI instead.
+            if (attempt.error() != null) {
+                player.displayClientMessage(attempt.error(), true);
+            }
             return InteractionResult.CONSUME;
         }
 

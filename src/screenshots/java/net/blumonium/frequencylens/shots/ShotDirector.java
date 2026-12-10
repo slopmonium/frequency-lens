@@ -16,6 +16,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
@@ -69,6 +70,8 @@ public final class ShotDirector {
     private BlockPos craftingTable;
     /** GregTech hull with an Ender Item Link (white channel) on its north face. */
     private BlockPos hullA;
+    /** Super tank with an Ender Fluid Link on its north face and an Ender Item Link on top (both white). */
+    private BlockPos hullB;
 
     public ShotDirector() {
         if (!Boolean.getBoolean("frequencylens.shots")) {
@@ -277,11 +280,40 @@ public final class ShotDirector {
         step("shot: gt ground", 500, () -> shot("19_gt_links_ground.png"));
         step("gt: fly up", 300, () -> teleport(anchor.offset(0, 22, -8), 0.0F, 48.0F));
         step("shot: gt overview", 6000, () -> shot("20_gt_links_overview.png"));
+        // --- GregTech face grid: the clicked grid cell picks the face, as with a wrench ---
+        step("grid: stand north of tank", 300, () -> teleport(hullB.north(2), 0.0F, 30.0F));
+        step("grid: aim at face centre", 1500, () -> aimAt(faceCell(hullB, 0.64, 0.38)));
+        check("crosshair targets the tank's north face", 3000, () -> mc.hitResult instanceof BlockHitResult hit
+                && hit.getBlockPos().equals(hullB) && hit.getDirection() == Direction.NORTH);
+        step("shot: grid centre", 800, () -> shot("21_gt_face_grid.png"));
+        step("grid: aim at top edge", 300, () -> aimAt(faceCell(hullB, 0.64, 0.88)));
+        step("shot: grid top edge", 800, () -> shot("22_gt_face_grid_top_edge.png"));
+        step("grid: click top edge", 300, () -> clickFace(hullB, 0.5, 0.88));
+        check("top edge cell links the Ender Item Link on top (gt_item:public:FFFFFFFF)", 5000,
+                () -> "gt_item:public:FFFFFFFF".equals(lensFrequency()));
+        step("grid: click centre", 300, () -> clickFace(hullB, 0.5, 0.5));
+        check("centre cell links the Ender Fluid Link on that face (gt_fluid:public:FFFFFFFF)", 5000,
+                () -> "gt_fluid:public:FFFFFFFF".equals(lensFrequency()));
+        step("grid: clear action bar", 10, () -> mc.gui.setOverlayMessage(Component.empty(), false));
+        step("grid: click west edge", 300, () -> clickFace(hullB, 0.1, 0.5));
+        check("a cell whose face has no link explains why", 5000,
+                () -> actionBar().contains("No Ender Item or Fluid Link on the west side"));
+        check("...keeps the lens's frequency and doesn't open the tank", 1000,
+                () -> "gt_fluid:public:FFFFFFFF".equals(lensFrequency()) && mc.screen == null);
         step("quit", 1500, mc::stop);
     }
 
     private void createWorld() {
         Minecraft mc = Minecraft.getInstance();
+        // createFreshLevel reuses an existing folder's chunks, which would leave a previous run's scene in place.
+        java.nio.file.Path old = mc.gameDirectory.toPath().resolve("saves").resolve(WORLD);
+        try {
+            if (java.nio.file.Files.exists(old)) {
+                org.apache.commons.io.FileUtils.deleteDirectory(old.toFile());
+            }
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
         GameRules rules = new GameRules();
         rules.getRule(GameRules.RULE_DAYLIGHT).set(false, null);
         rules.getRule(GameRules.RULE_WEATHER_CYCLE).set(false, null);
@@ -405,7 +437,7 @@ public final class ShotDirector {
         GtScene.hull(level, hullA);
         GtScene.itemLink(level, player, hullA, Direction.NORTH, GtScene.WHITE);
 
-        BlockPos hullB = surface(level, anchor.getX() - 4, anchor.getZ() + 4);
+        hullB = surface(level, anchor.getX() - 4, anchor.getZ() + 4);
         GtScene.tank(level, hullB);
         GtScene.fluidLink(level, player, hullB, Direction.NORTH, GtScene.WHITE);
         GtScene.itemLink(level, player, hullB, Direction.UP, GtScene.WHITE);
@@ -430,6 +462,44 @@ public final class ShotDirector {
         Vec3 hit = new Vec3(hullA.getX() + 0.5, hullA.getY() + 0.5, hullA.getZ());
         BlockHitResult result = new BlockHitResult(hit, Direction.NORTH, hullA, false);
         LOG.info("[shots] useItemOn hull result: {}", mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, result));
+    }
+
+    /** A point on the north face of {@code pos}, {@code x} from its west edge and {@code y} up from its bottom. */
+    private static Vec3 faceCell(BlockPos pos, double x, double y) {
+        return new Vec3(pos.getX() + x, pos.getY() + y, pos.getZ());
+    }
+
+    private void aimAt(Vec3 target) {
+        Minecraft mc = Minecraft.getInstance();
+        Vec3 eye = mc.player.getEyePosition();
+        Vec3 d = target.subtract(eye);
+        float yaw = (float) Math.toDegrees(Math.atan2(-d.x, d.z));
+        float pitch = (float) -Math.toDegrees(Math.atan2(d.y, Math.sqrt(d.x * d.x + d.z * d.z)));
+        look(null, yaw, pitch);
+    }
+
+    private void clickFace(BlockPos pos, double x, double y) {
+        Minecraft mc = Minecraft.getInstance();
+        mc.player.getInventory().selected = 0;
+        BlockHitResult result = new BlockHitResult(faceCell(pos, x, y), Direction.NORTH, pos, false);
+        LOG.info("[shots] useItemOn face ({}, {}): {}", x, y,
+                mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, result));
+    }
+
+    @org.jetbrains.annotations.Nullable
+    private String lensFrequency() {
+        return net.blumonium.frequencylens.item.LensData.getFrequency(serverLens());
+    }
+
+    private String actionBar() {
+        try {
+            java.lang.reflect.Field field = net.minecraft.client.gui.Gui.class.getDeclaredField("overlayMessageString");
+            field.setAccessible(true);
+            Component message = (Component) field.get(Minecraft.getInstance().gui);
+            return message == null ? "" : message.getString();
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private net.blumonium.frequencylens.client.LensScreen lensScreen() {

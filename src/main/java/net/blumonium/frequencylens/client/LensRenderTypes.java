@@ -3,9 +3,12 @@ package net.blumonium.frequencylens.client;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import net.minecraft.Util;
 import net.minecraft.client.renderer.RenderType;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.OptionalDouble;
+import java.util.function.Function;
 
 /** Render types that ignore the depth buffer so highlights draw over the level geometry. */
 public final class LensRenderTypes extends RenderType {
@@ -51,6 +54,29 @@ public final class LensRenderTypes extends RenderType {
                     .setCullState(NO_CULL)
                     .setWriteMaskState(COLOR_WRITE)
                     .createCompositeState(false));
+
+    private static final Function<ResourceLocation, RenderType> ICON_THROUGH_WALLS = Util.memoize(texture -> create(
+            "frequencylens_icon",
+            DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP,
+            VertexFormat.Mode.QUADS,
+            256,
+            false,
+            true,
+            CompositeState.builder()
+                    .setShaderState(RENDERTYPE_TEXT_SHADER)
+                    .setTextureState(new TextureStateShard(texture, false, false))
+                    .setLayeringState(DISABLE_DEPTH)
+                    .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
+                    .setLightmapState(LIGHTMAP)
+                    .setDepthTestState(NO_DEPTH_TEST)
+                    .setCullState(NO_CULL)
+                    .setWriteMaskState(COLOR_WRITE)
+                    .createCompositeState(false)));
+
+    /** Flat, full-bright textured quads (position, colour, uv, light) drawn over the level geometry. */
+    public static RenderType iconThroughWalls(ResourceLocation texture) {
+        return ICON_THROUGH_WALLS.apply(texture);
+    }
 
     private LensRenderTypes(String name, VertexFormat format, VertexFormat.Mode mode, int bufferSize,
                             boolean affectsCrumbling, boolean sortOnUpload, Runnable setup, Runnable clear) {

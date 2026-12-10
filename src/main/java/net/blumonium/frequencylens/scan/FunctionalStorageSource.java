@@ -1,10 +1,9 @@
 package net.blumonium.frequencylens.scan;
 
 import com.buuz135.functionalstorage.block.tile.EnderDrawerTile;
-import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraftforge.items.IItemHandler;
-import org.jetbrains.annotations.Nullable;
 
 import java.util.function.Consumer;
 
@@ -25,18 +24,17 @@ final class FunctionalStorageSource implements SourceProvider {
     }
 
     @Override
-    public boolean isLinkable(BlockEntity blockEntity, Direction face) {
+    public boolean isLinkable(BlockEntity blockEntity, BlockHitResult hit) {
         return blockEntity instanceof EnderDrawerTile;
     }
 
+    /** A drawer has one frequency, so any face links to it. */
     @Override
-    @Nullable
-    public String frequencyAt(BlockEntity blockEntity, Direction face) {
-        if (!(blockEntity instanceof EnderDrawerTile drawer)) {
-            return null;
-        }
-        String frequency = drawer.getFrequency();
-        return frequency == null || frequency.isEmpty() ? null : Frequencies.drawer(frequency);
+    public LinkAttempt link(BlockEntity blockEntity, BlockHitResult hit) {
+        String frequency = blockEntity instanceof EnderDrawerTile drawer ? drawer.getFrequency() : null;
+        return frequency == null || frequency.isEmpty()
+                ? LinkAttempt.failed("message.frequencylens.no_frequency")
+                : LinkAttempt.linked(Frequencies.drawer(frequency));
     }
 
     private static boolean contains(EnderDrawerTile drawer, LensFilter filter) {

@@ -14,9 +14,8 @@ frequency that holds diamonds, and the thin gold plates are GregTech Ender Item 
 
 ### Linked frequency
 * **Right-click an Ender Drawer** with the lens to link the lens to that drawer's frequency.
-  With GregTech, **right-click a machine or pipe face that has an Ender Item or Ender Fluid Link cover**
-  to link to that cover's channel (its colour, plus its owner for private links). If you click a face
-  with no link, the lens uses the block's only link; with several links, click the one you want.
+  With GregTech, **right-click an Ender Item or Ender Fluid Link cover** to link to its channel (its
+  colour, plus its owner for private links). Linking works like a wrench: see the face grid below.
 * **While you hold a linked lens** in either hand (main hand or offhand), every storage on that
   frequency within render distance gets a **purple outline**. Drawers are outlined as whole blocks;
   covers are outlined as a thin plate on the face they sit on. The outlines draw over the level
@@ -32,6 +31,26 @@ frequency that holds diamonds, and the thin gold plates are GregTech Ender Item 
 
 *Linked to a GregTech Ender Item Link: each cover on that channel is outlined as a plate on the face it
 sits on.*
+
+### GregTech face grid
+Holding the lens in your main hand while you look at any GregTech machine, pipe or cable shows
+GregTech's tool grid on the face you're looking at, as a wrench does. The grid picks a face the same
+way: the **centre** is the face you're looking at, each **edge** is the neighbouring face on that side,
+and the **corners** are the back face. So you can link to a cover on a face you can't see.
+
+* Each cell whose face has an Ender Item Link shows a **crate** icon, and each cell for an Ender
+  Fluid Link shows a **droplet**. Icons are tinted with the link's channel colour. The cell under
+  your crosshair is bright, the others dim.
+* **Right-click a cell** to link the lens to the link on that cell's face.
+* Right-clicking a cell whose face has no Ender Item or Fluid Link does nothing but say so in the action bar.
+  It doesn't open the machine either.
+
+Ender Drawers don't use the grid. They have one frequency per block, so any face links.
+
+![The face grid on a GregTech super tank. Left: the crosshair is on the centre cell, so the fluid-link droplet is bright. Right: the crosshair is on the top edge cell, so the crate for the item link on top is bright](docs/screenshots/gregtech-face-grid.jpg)
+
+*Left: aiming at the centre picks the Ender Fluid Link on this face. Right: aiming at the top edge picks
+the Ender Item Link on top of the tank.*
 
 ### Item and fluid search
 * **Right-click the air** to open the lens menu. It has one *phantom* filter slot.
@@ -110,6 +129,11 @@ The mod must be installed on both the client and the server.
   "does it contain this?" test. The GregTech provider (`compat/gtceu`) is created only when GregTech is
   loaded. It reads covers through GregTech's coverable capability and the shared entry from GregTech's
   `VirtualEnderRegistry`. Covers keep that entry in a protected method, so it is read by reflection.
+* **Face grid (`compat/gtceu/client/LensGridRenderer`).** Registered only when GregTech is loaded, on
+  `RenderHighlightEvent.Block`. GregTech draws its own grid only for its tools, so the lens draws a copy
+  in the same style. To place each icon, it asks GregTech's `ICoverable.traceCoverSide` which face that
+  cell picks. A click goes through the same call on the server, so the icons always match what a click
+  links. The channel colour is the cover's client-synced `colorStr`.
 * **Scanning (`scan/ScanJob`, `scan/ScanManager`).** A scan is a job that goes through the loaded
   chunks around the player a slice at a time, `chunksPerTick` chunks per server tick. A search
   therefore never stalls the server, and block entities are only read on the server thread, where it
@@ -174,8 +198,9 @@ generated release notes.
 frequencies and GregTech hulls carrying Ender Item/Fluid Link covers. It then drives the real client to
 link the lens, open the menu, set the phantom slot and take screenshots. It also logs PASS/FAIL
 checks: offhand and put-away visibility, clearing, shift-click, the locked slot, real EMI drag and drop
-of an item and of a fluid, the storage-kind toggles, a bucket-set fluid search, and linking to a
-GregTech cover. It is never included in the release jar. The screenshots in this README come from
+of an item and of a fluid, the storage-kind toggles, a bucket-set fluid search, linking to a
+GregTech cover, and the face grid (the centre and an edge cell link to the right covers; a cell with no
+link leaves the lens alone and doesn't open the machine). It is never included in the release jar. The screenshots in this README come from
 it (cropped, in `docs/screenshots`).
 
 ```
