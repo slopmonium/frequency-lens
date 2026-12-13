@@ -13,8 +13,9 @@ import java.util.Locale;
 
 /**
  * The kinds of frequency-linked storage the lens knows about. Each one belongs to a mod, and only the
- * kinds whose mod is installed are scanned or shown in the lens menu. The player can switch kinds off
- * for item/fluid searches; the choice is stored on the lens.
+ * kinds whose mod is installed are scanned. Kinds that hold items or fluids are also searchable: the
+ * player can switch them off for item/fluid searches in the lens settings, and the choice is stored on
+ * the lens. Kinds that hold neither (P2P tunnels) only take part in the linked-frequency highlight.
  */
 public enum SourceType {
     /** Functional Storage's Ender Drawer: item storage shared by frequency. */
@@ -22,7 +23,9 @@ public enum SourceType {
     /** GregTech CEu Modern (StarT fork) Ender Item Link cover: item storage shared by channel. */
     ENDER_ITEM_LINK("gtceu", "gtceu:ender_item_link_cover", true, false),
     /** GregTech CEu Modern (StarT fork) Ender Fluid Link cover: a tank shared by channel. */
-    ENDER_FLUID_LINK("gtceu", "gtceu:ender_fluid_link_cover", false, true);
+    ENDER_FLUID_LINK("gtceu", "gtceu:ender_fluid_link_cover", false, true),
+    /** Applied Energistics 2 P2P tunnel (any type): linked by frequency, but holds nothing to search. */
+    P2P_TUNNEL("ae2", "ae2:me_p2p_tunnel", false, false);
 
     private static final SourceType[] VALUES = values();
 
@@ -59,6 +62,11 @@ public enum SourceType {
         return holdsFluids;
     }
 
+    /** Whether item or fluid searches can look in this kind (it holds something). */
+    public boolean isSearchable() {
+        return holdsItems || holdsFluids;
+    }
+
     public boolean canHold(LensFilter.Kind kind) {
         return kind == LensFilter.Kind.ITEM ? holdsItems : holdsFluids;
     }
@@ -84,10 +92,17 @@ public enum SourceType {
         return list;
     }
 
-    /** Bit mask of every installed kind. */
-    public static int availableMask() {
+    /** Installed kinds that item/fluid searches can look in, in a fixed order. */
+    public static List<SourceType> searchable() {
+        List<SourceType> list = available();
+        list.removeIf(type -> !type.isSearchable());
+        return list;
+    }
+
+    /** Bit mask of every installed, searchable kind. */
+    public static int searchableMask() {
         int mask = 0;
-        for (SourceType type : available()) {
+        for (SourceType type : searchable()) {
             mask |= type.bit();
         }
         return mask;

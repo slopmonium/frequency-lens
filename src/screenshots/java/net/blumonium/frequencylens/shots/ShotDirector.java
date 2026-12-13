@@ -76,6 +76,10 @@ public final class ShotDirector {
     private BlockPos hullA;
     /** Super tank with an Ender Fluid Link on its north face and an Ender Item Link on top (both white). */
     private BlockPos hullB;
+    /** Cable bus with an ME P2P tunnel on frequency 1A2B (north face) and one on 7777 (top face). */
+    private BlockPos p2pA;
+    /** Cable bus with an ME P2P tunnel that has no frequency yet (north face). */
+    private BlockPos p2pUnset;
 
     public ShotDirector() {
         if (!Boolean.getBoolean("frequencylens.shots")) {
@@ -345,7 +349,7 @@ public final class ShotDirector {
         step("fluid: skip fluid links", 300, () -> settingsScreen().toggleSource(SourceType.ENDER_FLUID_LINK));
         step("fluid: back to menu", 300, () -> settingsScreen().onClose());
         check("skipping Ender Fluid Links leaves nothing to search", 15000, () -> visible(HighlightChannel.SEARCH) == 0
-                && lensScreen().getMenu().getSources() == (SourceType.availableMask() & ~SourceType.ENDER_FLUID_LINK.bit()));
+                && lensScreen().getMenu().getSources() == (SourceType.searchableMask() & ~SourceType.ENDER_FLUID_LINK.bit()));
         step("shot: no fluid source", 300, () -> shot("17_menu_no_fluid_source.png"));
         step("fluid: reopen settings", 300, () -> lensScreen().openSettings());
         step("fluid: search fluid links again", 300, () -> settingsScreen().toggleSource(SourceType.ENDER_FLUID_LINK));
@@ -399,6 +403,40 @@ public final class ShotDirector {
                 net.blumonium.frequencylens.item.LensData.setFilter(serverLens(), LensFilter.item(Items.EMERALD))));
         check("emerald search finds the locked empty drawer, not the unlocked one (1)", 15000,
                 () -> isItemFilter(Items.EMERALD) && visible(HighlightChannel.SEARCH) == 1);
+        // --- AE2 P2P tunnels: the linked frequency highlights every tunnel on it ---
+        check("P2P tunnels are a frequency kind, not a search kind", 1000,
+                () -> SourceType.available().contains(SourceType.P2P_TUNNEL)
+                        && !SourceType.searchable().contains(SourceType.P2P_TUNNEL)
+                        && (net.blumonium.frequencylens.item.LensData.enabledSources(serverLens())
+                        & SourceType.P2P_TUNNEL.bit()) == 0);
+        step("p2p: stand north of the tunnels", 300, () -> teleport(p2pA.north(3), 0.0F, 25.0F));
+        step("p2p: aim at the tunnel", 1500, () -> aimAt(faceCell(p2pA, 0.5, 0.5)));
+        step("p2p: click the top tunnel", 300, () -> clickSide(p2pA, Direction.UP));
+        check("clicking the top tunnel links its frequency (ae2_p2p:7777)", 5000,
+                () -> "ae2_p2p:7777".equals(lensFrequency()));
+        check("...which is on that one tunnel only", 15000, () -> visible(HighlightChannel.FREQUENCY) == 1);
+        step("p2p: click the north tunnel", 300, () -> clickFace(p2pA, 0.5, 0.5));
+        check("clicking the north tunnel of the same cable bus links 1A2B instead", 5000,
+                () -> "ae2_p2p:1A2B".equals(lensFrequency()));
+        check("1A2B highlights its 3 tunnels, buried ones included", 15000,
+                () -> visible(HighlightChannel.FREQUENCY) == 3);
+        check("tunnel highlights are face plates on the tunnel's side", 1000,
+                () -> net.blumonium.frequencylens.client.HighlightRenderer.visibleTargets(HighlightChannel.FREQUENCY)
+                        .stream().allMatch(t -> t.face() != null)
+                        && net.blumonium.frequencylens.client.HighlightRenderer.visibleTargets(HighlightChannel.FREQUENCY)
+                        .stream().anyMatch(t -> t.pos().equals(p2pA) && t.face() == Direction.NORTH));
+        check("the frequency reads like AE2's (P2P 1A2B)", 1000, () -> "P2P 1A2B".equals(
+                net.blumonium.frequencylens.scan.Frequencies.describe(lensFrequency()).getString()));
+        step("shot: p2p linked", 1500, () -> shot("26_ae2_p2p_linked.png"));
+        step("p2p: fly up", 300, () -> teleport(anchor.offset(0, 18, -6), 0.0F, 50.0F));
+        step("shot: p2p overview", 5000, () -> shot("27_ae2_p2p_overview.png"));
+        step("p2p: back down", 300, () -> teleport(p2pUnset.north(2), 0.0F, 30.0F));
+        step("p2p: clear action bar", 300, () -> mc.gui.setOverlayMessage(Component.empty(), false));
+        step("p2p: click the unset tunnel", 300, () -> clickFace(p2pUnset, 0.5, 0.5));
+        check("a tunnel without a frequency explains why", 5000,
+                () -> actionBar().contains("no frequency yet"));
+        check("...keeps the lens's frequency and opens nothing", 1000,
+                () -> "ae2_p2p:1A2B".equals(lensFrequency()) && mc.screen == null);
         step("quit", 1500, mc::stop);
     }
 
@@ -526,6 +564,7 @@ public final class ShotDirector {
             }
 
             buildGregTech(level, player);
+            buildAe2(level, player);
 
             player.getInventory().setItem(0, new ItemStack(FrequencyLens.FREQUENCY_LENS.get()));
             player.getInventory().setItem(10, new ItemStack(Items.LAVA_BUCKET));
@@ -537,6 +576,22 @@ public final class ShotDirector {
             player.teleportTo(level, anchor.getX() + 0.5, anchor.getY(), anchor.getZ() + 0.5, 0.0F, 22.0F);
             LOG.info("[shots] scene anchor {} clicked drawer {}", anchor, clicked);
         });
+    }
+
+    /**
+     * AE2 P2P tunnels. Frequency 1A2B: three tunnels (one by the player, two buried). 7777: a decoy on
+     * the top of the first cable bus. One more tunnel has no frequency.
+     */
+    private void buildAe2(ServerLevel level, ServerPlayer player) {
+        p2pA = surface(level, anchor.getX() + 5, anchor.getZ() + 1);
+        Ae2Scene.tunnel(level, player, p2pA, Direction.NORTH, 0x1A2B);
+        Ae2Scene.tunnel(level, player, p2pA, Direction.UP, 0x7777);
+        Ae2Scene.tunnel(level, player, surface(level, anchor.getX() - 8, anchor.getZ() + 6).below(3), Direction.UP,
+                0x1A2B);
+        Ae2Scene.tunnel(level, player, surface(level, anchor.getX() + 3, anchor.getZ() + 24).below(5),
+                Direction.NORTH, 0x1A2B);
+        p2pUnset = surface(level, anchor.getX() - 5, anchor.getZ() + 1);
+        Ae2Scene.tunnel(level, player, p2pUnset, Direction.NORTH, 0);
     }
 
     /**
@@ -600,6 +655,15 @@ public final class ShotDirector {
         BlockHitResult result = new BlockHitResult(faceCell(pos, x, y), Direction.NORTH, pos, false);
         LOG.info("[shots] useItemOn face ({}, {}): {}", x, y,
                 mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, result));
+    }
+
+    /** Right-clicks the middle of a block's {@code side} face with the lens. */
+    private void clickSide(BlockPos pos, Direction side) {
+        Minecraft mc = Minecraft.getInstance();
+        mc.player.getInventory().selected = 0;
+        Vec3 hit = Vec3.atCenterOf(pos).add(side.getStepX() * 0.5, side.getStepY() * 0.5, side.getStepZ() * 0.5);
+        LOG.info("[shots] useItemOn {} side: {}", side,
+                mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, new BlockHitResult(hit, side, pos, false)));
     }
 
     @org.jetbrains.annotations.Nullable

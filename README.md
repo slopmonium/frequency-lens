@@ -2,7 +2,9 @@
 
 A small add-on for [Functional Storage](https://modrinth.com/mod/functional-storage) on **Minecraft Forge 1.20.1**.
 With the [StarT fork of GregTech CEu Modern](https://github.com/StarT-Dev-Team/GTM-StarT-Fork) installed, it
-also works with GregTech's **Ender Item Link** and **Ender Fluid Link** covers.
+also works with GregTech's **Ender Item Link** and **Ender Fluid Link** covers. With
+[Applied Energistics 2](https://modrinth.com/mod/ae2) installed, the lens can also link to a **P2P
+tunnel** and show every tunnel on its frequency.
 
 ![Ender Drawers on the lens's linked frequency outlined in purple, and storage holding the searched item outlined in one colour per frequency](docs/screenshots/ground-linked-and-search.jpg)
 
@@ -17,6 +19,10 @@ plates are GregTech Ender Item Links on a third.*
 * **Right-click an Ender Drawer** with the lens to link the lens to that drawer's frequency.
   With GregTech, **right-click an Ender Item or Ender Fluid Link cover** to link to its channel (its
   colour, plus its owner for private links). Linking works like a wrench: see the face grid below.
+  With Applied Energistics 2, **right-click a P2P tunnel** to link to its frequency. The lens takes
+  the exact tunnel under the cursor, so on a cable bus with several tunnels you get the one you
+  clicked. Clicks on cables and other AE2 parts work as usual. A tunnel with no frequency yet (none
+  set with a Memory Card) says so and leaves the lens alone.
 * **While you hold a linked lens** in either hand (main hand or offhand), every storage on that
   frequency within render distance gets a **purple outline**. Drawers are outlined as whole blocks;
   covers are outlined as a thin plate on the face they sit on. The outlines draw over the level
@@ -32,6 +38,18 @@ plates are GregTech Ender Item Links on a third.*
 
 *Linked to a GregTech Ender Item Link: each cover on that channel is outlined as a plate on the face it
 sits on.*
+
+![A lens linked to an AE2 P2P tunnel: every tunnel on that frequency is outlined as a purple plate, including buried ones](docs/screenshots/ae2-p2p-tunnels.jpg)
+
+*Linked to an AE2 P2P tunnel on frequency 1A2B. Left: the clicked tunnel is outlined, but the tunnel
+on top of the same cable bus is on another frequency, so it isn't. Right: from above, the two other
+tunnels on 1A2B show through the ground.*
+
+* **P2P tunnels** are only for the linked frequency. They hold nothing, so item and fluid searches
+  never look in them and they don't appear in the lens settings. Every tunnel on the frequency is
+  highlighted: the input and all outputs, of any tunnel type. AE2 frequencies belong to one ME
+  network, so tunnels on a separate network that happen to use the same four-digit frequency are
+  highlighted too.
 
 ### GregTech face grid
 Holding the lens in your main hand while you look at any GregTech machine, pipe or cable shows
@@ -134,6 +152,7 @@ Hover a setting's name for what it does.
 | Titanium            | (required by Functional Storage) |
 | EMI                 | optional, 1.1+ (adds drag and drop of items and fluids into the filter slot) |
 | GregTech CEu Modern, StarT fork | optional, 1.7+ (adds Ender Item/Fluid Link covers) |
+| Applied Energistics 2 | optional, 15.x (adds P2P tunnel frequencies); the StarT fork of AE2 works too |
 
 The mod must be installed on both the client and the server.
 
@@ -151,12 +170,17 @@ The mod must be installed on both the client and the server.
 * **State on the item.** The linked frequency, the filter and the skipped storage kinds are stored in the
   lens's NBT (`LensData`). The filter stores only the item or fluid type (no count, no NBT). Frequencies
   are typed keys (`scan/Frequencies`): `fs:<uuid>` for a drawer, `gt_item:<owner>:<colour>` or
-  `gt_fluid:<owner>:<colour>` for a GregTech link. Lenses linked by older versions keep working.
+  `gt_fluid:<owner>:<colour>` for a GregTech link, `ae2_p2p:<hex>` for a P2P tunnel (the four hex
+  digits AE2 shows). Lenses linked by older versions keep working.
 * **Storage kinds (`scan/SourceType`, `scan/SourceProvider`).** Each mod's ender storage is a
   `SourceProvider` that reports what a block entity holds: kind, frequency, position, cover face, and a
   "does it contain this?" test. The GregTech provider (`compat/gtceu`) is created only when GregTech is
   loaded. It reads covers through GregTech's coverable capability and the shared entry from GregTech's
   `VirtualEnderRegistry`. Covers keep that entry in a protected method, so it is read by reflection.
+  The AE2 provider (`compat/ae2`) is likewise created only when AE2 is loaded. It reads each face of a
+  part host (`IPartHost#getPart`) for P2P tunnels, and picks the clicked tunnel with AE2's own part
+  selection (`IPartHost#selectPartWorld`). A kind that holds neither items nor fluids (P2P tunnels) is
+  left out of searches and the "Search in" setting (`SourceType#searchable`).
 * **Face grid (`compat/gtceu/client/LensGridRenderer`).** Registered only when GregTech is loaded, on
   `RenderHighlightEvent.Block`. GregTech draws its own grid only for its tools, so the lens draws a copy
   in the same style. To place each icon, it asks GregTech's `ICoverable.traceCoverSide` which face that
@@ -208,7 +232,8 @@ Requires JDK 17+.
 ```
 
 The mod jar is written to `build/libs/frequencylens-<version>.jar`. `./gradlew runClient` starts a
-development client with Functional Storage, Titanium, EMI and GregTech (StarT fork).
+development client with Functional Storage, Titanium, EMI, GregTech (StarT fork) and Applied
+Energistics 2 (StarT fork, with GuideME, which AE2 requires).
 
 GregTech is a **development-only** dependency. It is compiled against and loaded in dev runs, but it is
 optional in `mods.toml` and never bundled. The build pulls a pinned build (`gtceu_start_version` in
@@ -216,6 +241,10 @@ optional in `mods.toml` and never bundled. The build pulls a pinned build (`gtce
 the LDLib, Registrate and Configuration jars that ship inside GregTech's jar (task
 `extractGtceuLibraries`). The pinned version is a snapshot. If the StarT maven drops it, set
 `gtceu_start_version` to a newer one listed in that repository's `maven-metadata.xml`.
+
+AE2 is a development-only dependency in the same way (`ae2_version`). The build uses the StarT fork of
+AE2 from the same maven, because the StarT GregTech build calls AE2 API that official AE2 doesn't have.
+The lens itself only uses AE2's part API, which official AE2 15.x has as well.
 
 ### Continuous builds and releases
 
@@ -236,14 +265,17 @@ generated release notes.
 ### Screenshot harness (development only)
 
 `src/screenshots` holds a separate dev-only mod. It builds a demo world with Ender Drawers on several
-frequencies and GregTech hulls carrying Ender Item/Fluid Link covers. It then drives the real client to
-link the lens, open the menu, set the phantom slot and take screenshots. It also logs PASS/FAIL checks:
-offhand and put-away visibility, clearing, shift-click, the locked slot, real EMI drag and drop of an
-item and of a fluid, the settings screen (gear, back button, inventory key, Escape) and its storage-kind
-toggles, per-frequency search colours and the colour key, a bucket-set fluid search, linking to a
-GregTech cover, and the face grid (the centre and an edge cell link to the right covers; a cell with no
-link leaves the lens alone and doesn't open the machine). It is never included in the release jar. The
-screenshots in this README come from it (cropped, in `docs/screenshots`).
+frequencies, GregTech hulls carrying Ender Item/Fluid Link covers, and AE2 P2P tunnels. It then drives
+the real client to link the lens, open the menu, set the phantom slot and take screenshots. It also logs
+PASS/FAIL checks: offhand and put-away visibility, clearing, shift-click, the locked slot, real EMI drag
+and drop of an item and of a fluid, the settings screen (gear, back button, inventory key, Escape) and
+its storage-kind toggles, per-frequency search colours and the colour key, a bucket-set fluid search,
+linking to a GregTech cover, and the face grid (the centre and an edge cell link to the right covers; a
+cell with no link leaves the lens alone and doesn't open the machine). It also checks AE2 P2P tunnels:
+clicking each of two tunnels on one cable bus links that tunnel's own frequency, every tunnel on the
+frequency is highlighted (buried ones too), and a tunnel without a frequency leaves the lens alone. It
+is never included in the release jar. The screenshots in this README come from it (cropped, in
+`docs/screenshots`).
 
 ```
 xvfb-run -s "-screen 0 1600x900x24 +extension GLX" ./gradlew runScreenshots

@@ -22,7 +22,7 @@ final class SourceTogglesRow extends SettingRow {
     private static final int CROSS_U = 60;
     private static final int CROSS_SIZE = 9;
 
-    private final List<SourceType> toggles = SourceType.available();
+    private final List<SourceType> toggles = SourceType.searchable();
 
     SourceTogglesRow() {
         super(SearchSourcesSetting.INSTANCE);

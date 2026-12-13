@@ -45,3 +45,11 @@ description='''${mod_description}'''
     versionRange="[1.7,)"
     ordering="NONE"
     side="BOTH"
+
+# Optional: Applied Energistics 2. Its P2P tunnels can be linked by frequency (not searched).
+[[dependencies.${mod_id}]]
+    modId="ae2"
+    mandatory=false
+    versionRange="[15,)"
+    ordering="NONE"
+    side="BOTH"

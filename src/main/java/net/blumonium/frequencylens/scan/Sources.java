@@ -35,6 +35,13 @@ public final class Sources {
                 FrequencyLens.LOGGER.error("Could not enable GregTech Ender Link support", t);
             }
         }
+        if (ModList.get().isLoaded("ae2")) {
+            try {
+                PROVIDERS.add(net.blumonium.frequencylens.compat.ae2.Ae2P2PTunnels.create());
+            } catch (Throwable t) {
+                FrequencyLens.LOGGER.error("Could not enable Applied Energistics 2 P2P tunnel support", t);
+            }
+        }
     }
 
     private static List<SourceProvider> providers() {

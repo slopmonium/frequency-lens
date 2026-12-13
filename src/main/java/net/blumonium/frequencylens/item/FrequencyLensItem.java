@@ -35,10 +35,11 @@ public class FrequencyLensItem extends Item {
     }
 
     /**
-     * Right-clicking an ender storage links the lens to its frequency: an Ender Drawer from any face, or
-     * the Ender Item/Fluid Link cover on the GregTech grid face that was clicked (as with a wrench, the
-     * centre of a face is that face, its edges the neighbouring faces and its corners the back face). This runs before the block's own click handling, which would
-     * otherwise try to insert the lens into the drawer or open the machine.
+     * Right-clicking an ender storage links the lens to its frequency: an Ender Drawer from any face, the
+     * Ender Item/Fluid Link cover on the GregTech grid face that was clicked (as with a wrench, the centre
+     * of a face is that face, its edges the neighbouring faces and its corners the back face), or the AE2
+     * P2P tunnel under the cursor. This runs before the block's own click handling, which would otherwise
+     * try to insert the lens into the drawer, open the machine or configure the tunnel.
      */
     @Override
     public InteractionResult onItemUseFirst(ItemStack stack, UseOnContext context) {
@@ -115,7 +116,7 @@ public class FrequencyLensItem extends Item {
         }
         int searched = LensData.enabledSources(stack);
         List<Component> skipped = new java.util.ArrayList<>();
-        for (net.blumonium.frequencylens.scan.SourceType type : net.blumonium.frequencylens.scan.SourceType.available()) {
+        for (net.blumonium.frequencylens.scan.SourceType type : net.blumonium.frequencylens.scan.SourceType.searchable()) {
             if ((searched & type.bit()) == 0) {
                 skipped.add(type.displayName());
             }

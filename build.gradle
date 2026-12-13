@@ -87,7 +87,10 @@ repositories {
                 url = 'https://repo.expandium.net/snapshots'
             }
         }
-        filter { includeGroup 'com.gregtechceu.gtceu' }
+        filter {
+            includeGroup 'com.gregtechceu.gtceu'
+            includeGroup 'appeng'
+        }
     }
 }
 
@@ -124,6 +127,9 @@ dependencies {
     // ...but javac still needs those bundled libraries to see GregTech's class hierarchy (covers implement
     // LDLib interfaces). Compile against copies pulled out of GregTech's jar; at runtime Forge loads them
     // from inside it.
+    modCompileOnly("appeng:appliedenergistics2-forge:${ae2_version}") { transitive = false }
+    modRuntimeOnly("appeng:appliedenergistics2-forge:${ae2_version}") { transitive = false }
+    modRuntimeOnly "maven.modrinth:guideme:${guideme_version}"
     def gtceuLibraries = fileTree(layout.buildDirectory.dir('gtceu-libraries')) { include '*.jar' }
             .builtBy(extractGtceuLibraries)
     compileOnly gtceuLibraries

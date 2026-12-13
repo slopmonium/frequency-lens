@@ -26,12 +26,12 @@ public final class SearchSourcesSetting implements LensSetting {
 
     @Override
     public int sanitize(int value) {
-        return value & SourceType.availableMask();
+        return value & SourceType.searchableMask();
     }
 
     @Override
     public void write(ItemStack lens, int value) {
-        for (SourceType type : SourceType.available()) {
+        for (SourceType type : SourceType.searchable()) {
             LensData.setSourceEnabled(lens, type, (value & type.bit()) != 0);
         }
     }

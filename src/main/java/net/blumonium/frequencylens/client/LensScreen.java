@@ -234,7 +234,7 @@ public class LensScreen extends AbstractContainerScreen<LensMenu> {
 
     /** "Searching all kinds", or how many of them, for the tray. */
     private Component searchSummary() {
-        List<SourceType> available = SourceType.available();
+        List<SourceType> available = SourceType.searchable();
         int searched = 0;
         for (SourceType type : available) {
             if (menu.isSearched(type)) {
@@ -249,7 +249,7 @@ public class LensScreen extends AbstractContainerScreen<LensMenu> {
     private List<Component> searchSummaryTooltip() {
         List<Component> lines = new ArrayList<>();
         lines.add(Component.translatable("gui.frequencylens.setting.search_in"));
-        for (SourceType type : SourceType.available()) {
+        for (SourceType type : SourceType.searchable()) {
             boolean on = menu.isSearched(type);
             lines.add(Component.literal(on ? "\u2714 " : "\u2718 ").withStyle(on ? ChatFormatting.GREEN : ChatFormatting.RED)
                     .append(type.displayName().copy().withStyle(on ? ChatFormatting.WHITE : ChatFormatting.GRAY)));

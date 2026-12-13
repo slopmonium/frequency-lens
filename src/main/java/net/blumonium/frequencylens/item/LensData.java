@@ -94,7 +94,7 @@ public final class LensData {
 
     /** Bit mask ({@link SourceType#bit()}) of the installed kinds this lens searches. */
     public static int enabledSources(ItemStack stack) {
-        int mask = SourceType.availableMask();
+        int mask = SourceType.searchableMask();
         CompoundTag tag = stack.getTag();
         if (tag != null && tag.contains(TAG_DISABLED_SOURCES, Tag.TAG_LIST)) {
             ListTag disabled = tag.getList(TAG_DISABLED_SOURCES, Tag.TAG_STRING);
