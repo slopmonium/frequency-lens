@@ -4,6 +4,7 @@ import com.buuz135.functionalstorage.block.tile.EnderDrawerTile;
 import com.mojang.logging.LogUtils;
 import net.blumonium.frequencylens.FrequencyLens;
 import net.blumonium.frequencylens.network.HighlightChannel;
+import net.blumonium.frequencylens.client.settings.LensSettingsScreen;
 import net.blumonium.frequencylens.scan.LensFilter;
 import net.blumonium.frequencylens.scan.SourceType;
 import net.minecraft.Util;
@@ -233,14 +234,33 @@ public final class ShotDirector {
         step("sources: diamonds again", 300, () -> mc.gameMode.handleInventoryMouseClick(
                 mc.player.containerMenu.containerId, 1, 0, net.minecraft.world.inventory.ClickType.QUICK_MOVE, mc.player));
         check("diamond search covers drawers and item links (9)", 15000, () -> visible(HighlightChannel.SEARCH) == 9);
-        step("sources: skip item links", 300, () -> lensScreen().toggleSource(SourceType.ENDER_ITEM_LINK));
-        step("sources: hover toggle", 300, () -> hoverToggle(SourceType.ENDER_ITEM_LINK));
+        step("settings: hover gear", 300, () -> hover(lensScreen().settingsButtonCenter()));
+        step("shot: gear button", 300, () -> shot("15a_menu_settings_button.png"));
+        step("settings: click gear", 300, () -> clickAt(lensScreen().settingsButtonCenter()));
+        check("the gear opens the settings over the still-open lens menu", 3000,
+                () -> mc.screen instanceof LensSettingsScreen
+                        && mc.player.containerMenu instanceof net.blumonium.frequencylens.menu.LensMenu);
+        step("sources: click item link toggle", 300,
+                () -> clickAt(settingsScreen().toggleCenter(SourceType.ENDER_ITEM_LINK)));
         check("skipping Ender Item Links leaves only drawers (6)", 15000, () -> visible(HighlightChannel.SEARCH) == 6);
         check("lens remembers skipped kind", 5000, () -> (net.blumonium.frequencylens.item.LensData.enabledSources(
                 serverLens()) & SourceType.ENDER_ITEM_LINK.bit()) == 0);
-        step("shot: item links skipped", 300, () -> shot("15_menu_item_links_skipped.png"));
-        step("sources: search item links again", 300, () -> lensScreen().toggleSource(SourceType.ENDER_ITEM_LINK));
+        step("shot: item links skipped", 300, () -> shot("15_settings_item_links_skipped.png"));
+        step("settings: click back", 300, () -> clickAt(settingsScreen().backButtonCenter()));
+        check("back returns to the lens menu, which kept its container", 3000,
+                () -> mc.screen instanceof net.blumonium.frequencylens.client.LensScreen screen
+                        && screen.getMenu() == mc.player.containerMenu);
+        step("settings: hover summary", 300, () -> hover(new int[] {lensScreen().getGuiLeft() + 20,
+                lensScreen().getGuiTop() + 98}));
+        step("shot: search summary", 300, () -> shot("15c_menu_search_summary.png"));
+        step("settings: reopen", 300, () -> lensScreen().openSettings());
+        step("sources: search item links again", 300, () -> settingsScreen().toggleSource(SourceType.ENDER_ITEM_LINK));
         check("re-enabling Ender Item Links finds them again (9)", 15000, () -> visible(HighlightChannel.SEARCH) == 9);
+        step("settings: inventory key goes back", 300, () -> settingsScreen().keyPressed(
+                mc.options.keyInventory.getKey().getValue(), 0, 0));
+        check("the inventory key returns to the lens menu too", 3000,
+                () -> mc.screen instanceof net.blumonium.frequencylens.client.LensScreen);
+        step("settings: park mouse", 10, () -> setMouse(mc.mouseHandler, 0, 0));
         // --- one colour per frequency in a search result ---
         check("diamond result spans several frequencies, each with its own colour", 1000, () -> {
             var entry = net.blumonium.frequencylens.client.HighlightState.get(HighlightChannel.SEARCH);
@@ -272,11 +292,15 @@ public final class ShotDirector {
                 () -> isFluidFilter(Fluids.LAVA) && mc.player.getInventory().getItem(10).is(Items.LAVA_BUCKET));
         check("lava search finds the two white Ender Fluid Links", 15000, () -> visible(HighlightChannel.SEARCH) == 2);
         step("shot: fluid search", 300, () -> shot("16_menu_fluid_search.png"));
-        step("fluid: skip fluid links", 300, () -> lensScreen().toggleSource(SourceType.ENDER_FLUID_LINK));
+        step("fluid: open settings", 300, () -> lensScreen().openSettings());
+        step("fluid: skip fluid links", 300, () -> settingsScreen().toggleSource(SourceType.ENDER_FLUID_LINK));
+        step("fluid: back to menu", 300, () -> settingsScreen().onClose());
         check("skipping Ender Fluid Links leaves nothing to search", 15000, () -> visible(HighlightChannel.SEARCH) == 0
                 && lensScreen().getMenu().getSources() == (SourceType.availableMask() & ~SourceType.ENDER_FLUID_LINK.bit()));
         step("shot: no fluid source", 300, () -> shot("17_menu_no_fluid_source.png"));
-        step("fluid: search fluid links again", 300, () -> lensScreen().toggleSource(SourceType.ENDER_FLUID_LINK));
+        step("fluid: reopen settings", 300, () -> lensScreen().openSettings());
+        step("fluid: search fluid links again", 300, () -> settingsScreen().toggleSource(SourceType.ENDER_FLUID_LINK));
+        step("fluid: escape back", 300, () -> settingsScreen().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0));
         check("re-enabling Ender Fluid Links finds lava again (2)", 15000, () -> visible(HighlightChannel.SEARCH) == 2);
         waitForEmi();
         // --- EMI fluid drag: water from EMI onto the slot ---
@@ -534,11 +558,21 @@ public final class ShotDirector {
         setMouse(mc.mouseHandler, c[0] * scale, c[1] * scale);
     }
 
-    private void hoverToggle(SourceType type) {
+    private LensSettingsScreen settingsScreen() {
+        return (LensSettingsScreen) Minecraft.getInstance().screen;
+    }
+
+    /** Moves the mouse to a GUI-space point. */
+    private void hover(int[] c) {
         Minecraft mc = Minecraft.getInstance();
-        int[] c = lensScreen().toggleCenter(type);
         double scale = mc.getWindow().getGuiScale();
         setMouse(mc.mouseHandler, c[0] * scale, c[1] * scale);
+    }
+
+    /** Moves the mouse to a GUI-space point and left-clicks there through the open screen's input handling. */
+    private void clickAt(int[] c) {
+        hover(c);
+        Minecraft.getInstance().screen.mouseClicked(c[0], c[1], 0);
     }
 
     private ItemStack serverLens() {

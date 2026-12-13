@@ -1,6 +1,8 @@
 """Generates the Frequency Lens GUI panel texture (themed top half of the filter menu).
 
-Usage: python3 tools/gen_gui_texture.py [output.png]
+Usage: python3 tools/gen_gui_texture.py [output_dir]
+
+Writes frequency_lens.png (the lens menu) and frequency_lens_settings.png (the settings screen).
 
 The texture is 256x256; the panel occupies the top-left 176x114, and the source-toggle button sprites
 sit below it (see BUTTONS_V). The vanilla player-inventory
@@ -37,6 +39,49 @@ GOLD_LO = (158, 104, 24, 255)
 TEAL = (111, 230, 210)
 GLASS_DEEP = (30, 12, 50)
 GLASS = (88, 38, 128)
+
+
+GEAR_U, BACK_U = 80, 100          # 20x20 button sprites at BUTTONS_V; hover reuses the outline at u=40
+# 12x12 glyphs: '#' light, '+' shade.
+GEAR = [
+    "    ####    ",
+    "  # #++# #  ",
+    " ##########+",
+    "  ###++###+ ",
+    " ###+  +###+",
+    "####    ####",
+    "####    ####",
+    " ###+  +###+",
+    "  ###++###+ ",
+    " ##########+",
+    "  # #++# #  ",
+    "    ####    ",
+]
+BACK = [
+    "            ",
+    "     #      ",
+    "    ##      ",
+    "   ###      ",
+    "  ######### ",
+    " ##########+",
+    " ##########+",
+    "  #########+",
+    "   ###+++++ ",
+    "    ##+     ",
+    "     #+     ",
+    "            ",
+]
+GLYPH_LIGHT = (236, 222, 255, 255)
+GLYPH_SHADE = (150, 110, 200, 255)
+
+
+def glyph(px, x0, y0, rows):
+    for y, row in enumerate(rows):
+        for x, c in enumerate(row):
+            if c == "#":
+                px[x0 + x, y0 + y] = GLYPH_LIGHT
+            elif c == "+":
+                px[x0 + x, y0 + y] = GLYPH_SHADE
 
 
 def lerp(a, b, t):
@@ -216,6 +261,12 @@ def main(out):
             if x + 1 < 9:
                 px[60 + x + 1, BUTTONS_V + y] = RED_DARK if px[60 + x + 1, BUTTONS_V + y] != RED else RED
 
+    # --- settings (gear) and back (arrow) buttons: the "searched" button face with a glyph -------
+    button(GEAR_U, (60, 30, 96), (34, 16, 58), TEAL + (255,), (40, 110, 110, 255))
+    button(BACK_U, (60, 30, 96), (34, 16, 58), TEAL + (255,), (40, 110, 110, 255))
+    glyph(px, GEAR_U + 4, BUTTONS_V + 4, GEAR)
+    glyph(px, BACK_U + 4, BUTTONS_V + 4, BACK)
+
     # --- seam into the vanilla inventory section ---------------------------------------------
     # gold divider bar, then the last two rows switch to vanilla bevel colours so the side borders
     # flow continuously into generic_54's inventory section.
@@ -235,6 +286,66 @@ def main(out):
     img.save(out)
 
 
+SW, SH = 176, 166                 # settings panel size
+HEADER_Y = 28                      # dotted divider under the settings title
+
+
+def settings_panel(out):
+    """The settings screen: a closed themed panel with a title header; rows are drawn at runtime."""
+    img = Image.new("RGBA", (256, 256), CLEAR)
+    px = img.load()
+    rnd = random.Random(4242)
+    for y in range(SH):
+        col = lerp(DEEP, MID, (y / (SH - 1)) ** 0.8)
+        for x in range(SW):
+            px[x, y] = col + (255,)
+    for _ in range(90):
+        x, y = rnd.randrange(6, SW - 6), rnd.randrange(6, SH - 6)
+        px[x, y] = rnd.choice([(150, 105, 210), (190, 150, 240), TEAL, (120, 80, 170)]) + (255,)
+    # header band
+    for y in range(5, HEADER_Y):
+        for x in range(5, SW - 5):
+            r, g, b, _ = px[x, y]
+            px[x, y] = lerp((r, g, b), (14, 6, 24), 0.35) + (255,)
+    for x in range(8, SW - 8):
+        px[x, HEADER_Y] = GOLD_LO if x % 3 else RIM_DARK
+    # frame: black outline with rounded corners, light bevel top/left, dark bottom/right, gold trim
+    for x in range(SW):
+        px[x, 0] = BLACK
+        px[x, SH - 1] = BLACK
+    for y in range(SH):
+        px[0, y] = BLACK
+        px[SW - 1, y] = BLACK
+    for (x, y) in [(0, 0), (1, 0), (0, 1), (SW - 1, 0), (SW - 2, 0), (SW - 1, 1),
+                   (0, SH - 1), (1, SH - 1), (0, SH - 2), (SW - 1, SH - 1), (SW - 2, SH - 1), (SW - 1, SH - 2)]:
+        px[x, y] = CLEAR
+    for (x, y) in [(1, 1), (SW - 2, 1), (1, SH - 2), (SW - 2, SH - 2)]:
+        px[x, y] = BLACK
+    for x in range(2, SW - 2):
+        px[x, 1] = RIM_LIGHT
+        px[x, 2] = RIM_LIGHT
+        px[x, SH - 2] = RIM_DARK
+        px[x, SH - 3] = RIM_DARK
+    for y in range(2, SH - 2):
+        px[1, y] = RIM_LIGHT
+        px[2, y] = RIM_LIGHT
+        px[SW - 2, y] = RIM_DARK
+        px[SW - 3, y] = RIM_DARK
+    for x in range(4, SW - 4):
+        px[x, 4] = GOLD_LO
+        px[x, SH - 5] = GOLD_LO
+    for y in range(4, SH - 4):
+        px[4, y] = GOLD_LO
+        px[SW - 5, y] = GOLD_LO
+    for (x, y) in [(6, 6), (SW - 8, 6), (6, SH - 8), (SW - 8, SH - 8)]:
+        px[x, y] = GOLD_HI
+        px[x + 1, y] = GOLD
+        px[x, y + 1] = GOLD
+        px[x + 1, y + 1] = GOLD_LO
+    img.save(out)
+
+
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else
-         "src/main/resources/assets/frequencylens/textures/gui/frequency_lens.png")
+    base = sys.argv[1] if len(sys.argv) > 1 else "src/main/resources/assets/frequencylens/textures/gui"
+    main(base + "/frequency_lens.png")
+    settings_panel(base + "/frequency_lens_settings.png")

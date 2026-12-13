@@ -5,6 +5,9 @@ import net.blumonium.frequencylens.item.LensData;
 import net.blumonium.frequencylens.scan.LensFilter;
 import net.blumonium.frequencylens.scan.ScanManager;
 import net.blumonium.frequencylens.scan.SourceType;
+import net.blumonium.frequencylens.settings.LensSetting;
+import net.blumonium.frequencylens.settings.LensSettings;
+import net.blumonium.frequencylens.settings.SearchSourcesSetting;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -22,8 +25,9 @@ import net.minecraftforge.registries.ForgeRegistry;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * The lens's search menu: one phantom filter slot (an item, or a fluid), toggles for which storage
- * kinds to search, and the player's inventory. Everything is stored on the lens item itself.
+ * The lens's search menu: one phantom filter slot (an item, or a fluid) and the player's inventory. It
+ * also holds a synced copy of every {@link LensSetting}, which the settings screen (opened on top of this
+ * menu) shows and changes. Everything is stored on the lens item itself.
  */
 public class LensMenu extends AbstractContainerMenu {
     public static final int FILTER_SLOT = 0;
@@ -40,8 +44,8 @@ public class LensMenu extends AbstractContainerMenu {
     private final SimpleContainer filter = new SimpleContainer(1);
     /** Forge registry id of the fluid filter, or {@link #NO_FLUID}. Synced to the client like any data slot. */
     private final DataSlot fluidId = DataSlot.standalone();
-    /** {@link SourceType} bit mask of the kinds searched; synced to the client. */
-    private final DataSlot sources = DataSlot.standalone();
+    /** Each setting's value (indexed like {@link LensSettings#ALL}); synced to the client. */
+    private final DataSlot[] settings = new DataSlot[LensSettings.ALL.size()];
     /** Inventory index of the lens (hotbar 0-8), or 40 for the offhand. */
     private final int lockedSlot;
 
@@ -57,9 +61,11 @@ public class LensMenu extends AbstractContainerMenu {
 
         ItemStack lens = player.getItemInHand(hand);
         showFilter(LensData.getFilter(lens));
-        sources.set(LensData.enabledSources(lens));
         addDataSlot(fluidId);
-        addDataSlot(sources);
+        for (int i = 0; i < settings.length; i++) {
+            settings[i] = addDataSlot(DataSlot.standalone());
+            settings[i].set(LensSettings.ALL.get(i).read(lens));
+        }
         addSlot(new GhostSlot(filter, 0, FILTER_X, FILTER_Y));
 
         for (int row = 0; row < 3; row++) {
@@ -85,12 +91,41 @@ public class LensMenu extends AbstractContainerMenu {
         return LensFilter.item(filter.getItem(0));
     }
 
+    /** The current value of {@code setting}, as last synced (or predicted on the client). */
+    public int getSetting(LensSetting setting) {
+        int index = LensSettings.indexOf(setting);
+        return index < 0 ? 0 : settings[index].get();
+    }
+
+    /**
+     * Sets {@code setting} to {@code value}. On the client this only shows the new value straight away
+     * (the screen sends a {@code ChangeSettingPacket} too); on the server it stores the value on the
+     * lens and re-syncs what was actually stored.
+     */
+    public void changeSetting(LensSetting setting, int value) {
+        int index = LensSettings.indexOf(setting);
+        if (index < 0 || !setting.isAvailable()) {
+            return;
+        }
+        int sanitized = setting.sanitize(value);
+        settings[index].set(sanitized);
+        if (player instanceof ServerPlayer serverPlayer) {
+            ItemStack lens = serverPlayer.getItemInHand(hand);
+            if (LensData.isLens(lens)) {
+                setting.write(lens, sanitized);
+                settings[index].set(setting.read(lens));
+            }
+            setting.onChanged(serverPlayer, this);
+        }
+    }
+
+    /** The storage kinds searched, as a {@link SourceType} bit mask. */
     public int getSources() {
-        return sources.get();
+        return getSetting(SearchSourcesSetting.INSTANCE);
     }
 
     public boolean isSearched(SourceType type) {
-        return (sources.get() & type.bit()) != 0;
+        return SearchSourcesSetting.isSearched(getSources(), type);
     }
 
     public InteractionHand getHand() {
@@ -142,26 +177,6 @@ public class LensMenu extends AbstractContainerMenu {
             }
         }
         return ItemStack.EMPTY;
-    }
-
-    /** Menu button {@code n} toggles whether {@code SourceType} ordinal {@code n} is searched. */
-    @Override
-    public boolean clickMenuButton(Player player, int id) {
-        SourceType type = SourceType.byOrdinal(id);
-        if (type == null || !type.isAvailable()) {
-            return false;
-        }
-        boolean enable = !isSearched(type);
-        sources.set(enable ? sources.get() | type.bit() : sources.get() & ~type.bit());
-        if (player instanceof ServerPlayer serverPlayer) {
-            ItemStack lens = serverPlayer.getItemInHand(hand);
-            if (LensData.isLens(lens)) {
-                LensData.setSourceEnabled(lens, type, enable);
-                sources.set(LensData.enabledSources(lens));
-            }
-            ScanManager.restartSearch(serverPlayer, getFilter() != null);
-        }
-        return true;
     }
 
     @Override

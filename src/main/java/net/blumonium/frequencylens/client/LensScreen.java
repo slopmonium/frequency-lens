@@ -2,6 +2,7 @@ package net.blumonium.frequencylens.client;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.blumonium.frequencylens.FrequencyLens;
+import net.blumonium.frequencylens.client.settings.LensSettingsScreen;
 import net.blumonium.frequencylens.item.LensData;
 import net.blumonium.frequencylens.menu.LensMenu;
 import net.blumonium.frequencylens.network.HighlightChannel;
@@ -35,36 +36,33 @@ import java.util.List;
  * straight from Minecraft's own container texture, so it matches vanilla and any resource pack.
  *
  * <p>The panel holds the phantom filter slot (an item, or a fluid drawn from its texture), the status
- * of the search, and a row of toggles choosing which storage kinds the search covers.
+ * of the search, and a tray summarising which storage kinds are searched, with a gear button that opens
+ * the {@link LensSettingsScreen}.
  */
 public class LensScreen extends AbstractContainerScreen<LensMenu> {
-    private static final ResourceLocation PANEL =
+    /** The panel, plus button sprites shared with the settings screen (see tools/gen_gui_texture.py). */
+    public static final ResourceLocation PANEL =
             FrequencyLens.id("textures/gui/frequency_lens.png");
+    public static final int BUTTONS_V = 128;
+    public static final int HOVER_U = 40;
+    public static final int GEAR_U = 80;
+    public static final int BACK_U = 100;
     /** Vanilla chest texture; its bottom 96 rows are the standard player-inventory section. */
     private static final ResourceLocation VANILLA_INVENTORY =
             FrequencyLens.id("minecraft", "textures/gui/container/generic_54.png");
     private static final int INVENTORY_SECTION_V = 126;
     private static final int INVENTORY_SECTION_HEIGHT = 96;
 
-    // Source toggles, in the tray at the bottom of the panel (see tools/gen_gui_texture.py).
-    private static final int TOGGLE_SIZE = 20;
-    private static final int TOGGLE_GAP = 2;
-    private static final int TOGGLE_Y = 89;
-    private static final int TOGGLE_RIGHT = 10;
-    private static final int TOGGLE_V = 128;
-    private static final int TOGGLE_ON_U = 0;
-    private static final int TOGGLE_OFF_U = 20;
-    private static final int TOGGLE_HOVER_U = 40;
-    private static final int CROSS_U = 60;
-    private static final int CROSS_SIZE = 9;
+    // The tray at the bottom of the panel: a summary of the searched kinds, and the settings button.
+    private static final int TRAY_Y = 89;
+    private static final int BUTTON_SIZE = 20;
+    private static final int GEAR_X = 176 - 10 - BUTTON_SIZE;
 
     private static final int TITLE_COLOR = 0xEAD9FF;
     private static final int STATUS_COLOR = 0xFFD45A;
     private static final int STATUS_Y = 66;
     private static final int LEGEND_MAX_LINES = 12;
     private static final int DIM_COLOR = 0xB49AD6;
-
-    private final List<SourceType> toggles = SourceType.available();
 
     public LensScreen(LensMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
@@ -87,10 +85,13 @@ public class LensScreen extends AbstractContainerScreen<LensMenu> {
         super.render(graphics, mouseX, mouseY, partialTick);
         renderTooltip(graphics, mouseX, mouseY);
 
-        SourceType toggle = toggleAt(mouseX, mouseY);
         List<Component> legend = isStatusHovered(mouseX, mouseY) ? legendTooltip() : null;
-        if (toggle != null) {
-            graphics.renderComponentTooltip(font, toggleTooltip(toggle), mouseX, mouseY);
+        if (isOverGear(mouseX, mouseY)) {
+            graphics.renderComponentTooltip(font, List.of(Component.translatable("gui.frequencylens.settings"),
+                    Component.translatable("gui.frequencylens.settings.hint").withStyle(ChatFormatting.GRAY)),
+                    mouseX, mouseY);
+        } else if (isOverSearchSummary(mouseX, mouseY)) {
+            graphics.renderComponentTooltip(font, searchSummaryTooltip(), mouseX, mouseY);
         } else if (legend != null) {
             graphics.renderComponentTooltip(font, legend, mouseX, mouseY);
         } else if (hoveredSlot != null && hoveredSlot.index == LensMenu.FILTER_SLOT && menu.getCarried().isEmpty()) {
@@ -120,25 +121,9 @@ public class LensScreen extends AbstractContainerScreen<LensMenu> {
             renderFluid(graphics, fluid, leftPos + LensMenu.FILTER_X, topPos + LensMenu.FILTER_Y);
         }
 
-        SourceType hovered = toggleAt(mouseX, mouseY);
-        for (int i = 0; i < toggles.size(); i++) {
-            SourceType type = toggles.get(i);
-            boolean on = menu.isSearched(type);
-            int x = leftPos + toggleX(i);
-            int y = topPos + TOGGLE_Y;
-            graphics.blit(PANEL, x, y, on ? TOGGLE_ON_U : TOGGLE_OFF_U, TOGGLE_V, TOGGLE_SIZE, TOGGLE_SIZE);
-            graphics.renderItem(type.icon(), x + 2, y + 2);
-            graphics.pose().pushPose();
-            graphics.pose().translate(0, 0, 200); // above the item
-            if (!on) {
-                graphics.fill(x + 2, y + 2, x + 18, y + 18, 0xA0140A22);
-                graphics.blit(PANEL, x + TOGGLE_SIZE - CROSS_SIZE - 1, y + TOGGLE_SIZE - CROSS_SIZE - 1,
-                        CROSS_U, TOGGLE_V, CROSS_SIZE, CROSS_SIZE);
-            }
-            if (type == hovered) {
-                graphics.blit(PANEL, x, y, TOGGLE_HOVER_U, TOGGLE_V, TOGGLE_SIZE, TOGGLE_SIZE);
-            }
-            graphics.pose().popPose();
+        graphics.blit(PANEL, leftPos + GEAR_X, topPos + TRAY_Y, GEAR_U, BUTTONS_V, BUTTON_SIZE, BUTTON_SIZE);
+        if (isOverGear(mouseX, mouseY)) {
+            graphics.blit(PANEL, leftPos + GEAR_X, topPos + TRAY_Y, HOVER_U, BUTTONS_V, BUTTON_SIZE, BUTTON_SIZE);
         }
     }
 
@@ -154,8 +139,7 @@ public class LensScreen extends AbstractContainerScreen<LensMenu> {
                 : Component.translatable("gui.frequencylens.linked", Frequencies.describe(frequency));
         centered(graphics, linked, 77, DIM_COLOR);
 
-        Component label = Component.translatable("gui.frequencylens.search_in");
-        graphics.drawString(font, label, 10, TOGGLE_Y + (TOGGLE_SIZE - 8) / 2, DIM_COLOR, false);
+        graphics.drawString(font, searchSummary(), 10, TRAY_Y + (BUTTON_SIZE - 8) / 2, DIM_COLOR, false);
     }
 
     /** Draws a fluid's still texture, tinted, as a 16x16 icon. */
@@ -248,14 +232,29 @@ public class LensScreen extends AbstractContainerScreen<LensMenu> {
         return lines;
     }
 
-    private List<Component> toggleTooltip(SourceType type) {
+    /** "Searching all kinds", or how many of them, for the tray. */
+    private Component searchSummary() {
+        List<SourceType> available = SourceType.available();
+        int searched = 0;
+        for (SourceType type : available) {
+            if (menu.isSearched(type)) {
+                searched++;
+            }
+        }
+        return searched == available.size()
+                ? Component.translatable("gui.frequencylens.searching_all")
+                : Component.translatable("gui.frequencylens.searching_some", searched, available.size());
+    }
+
+    private List<Component> searchSummaryTooltip() {
         List<Component> lines = new ArrayList<>();
-        lines.add(type.displayName());
-        lines.add(Component.translatable(type.holdsFluids() ? "gui.frequencylens.source.fluids"
-                : "gui.frequencylens.source.items").withStyle(ChatFormatting.GRAY));
-        lines.add(menu.isSearched(type)
-                ? Component.translatable("gui.frequencylens.source.on").withStyle(ChatFormatting.GREEN)
-                : Component.translatable("gui.frequencylens.source.off").withStyle(ChatFormatting.RED));
+        lines.add(Component.translatable("gui.frequencylens.setting.search_in"));
+        for (SourceType type : SourceType.available()) {
+            boolean on = menu.isSearched(type);
+            lines.add(Component.literal(on ? "\u2714 " : "\u2718 ").withStyle(on ? ChatFormatting.GREEN : ChatFormatting.RED)
+                    .append(type.displayName().copy().withStyle(on ? ChatFormatting.WHITE : ChatFormatting.GRAY)));
+        }
+        lines.add(Component.translatable("gui.frequencylens.searching_change").withStyle(ChatFormatting.DARK_GRAY));
         return lines;
     }
 
@@ -263,24 +262,22 @@ public class LensScreen extends AbstractContainerScreen<LensMenu> {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        SourceType toggle = button == 0 ? toggleAt(mouseX, mouseY) : null;
-        if (toggle != null) {
+        if (button == 0 && isOverGear(mouseX, mouseY)) {
             minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
-            toggleSource(toggle);
+            openSettings();
             return true;
         }
         return super.mouseClicked(mouseX, mouseY, button);
     }
 
-    /** Switches a storage kind on or off for this lens's searches (a vanilla menu-button click). */
-    public void toggleSource(SourceType type) {
-        menu.clickMenuButton(minecraft.player, type.ordinal()); // immediate feedback; the server's copy is synced back
-        minecraft.gameMode.handleInventoryButtonClick(menu.containerId, type.ordinal());
+    /** Opens the lens settings over this menu; the menu stays open underneath. */
+    public void openSettings() {
+        minecraft.setScreen(new LensSettingsScreen(this));
     }
 
     @Override
     protected boolean hasClickedOutside(double mouseX, double mouseY, int left, int top, int button) {
-        return toggleAt(mouseX, mouseY) == null && super.hasClickedOutside(mouseX, mouseY, left, top, button);
+        return !isOverGear(mouseX, mouseY) && super.hasClickedOutside(mouseX, mouseY, left, top, button);
     }
 
     /**
@@ -302,30 +299,21 @@ public class LensScreen extends AbstractContainerScreen<LensMenu> {
 
     // ---- layout ----------------------------------------------------------------------------------
 
-    private int toggleX(int index) {
-        int width = toggles.size() * (TOGGLE_SIZE + TOGGLE_GAP) - TOGGLE_GAP;
-        return imageWidth - TOGGLE_RIGHT - width + index * (TOGGLE_SIZE + TOGGLE_GAP);
+    /** Screen-space position of the settings button, for tests and tooling. */
+    public int[] settingsButtonCenter() {
+        return new int[] {leftPos + GEAR_X + BUTTON_SIZE / 2, topPos + TRAY_Y + BUTTON_SIZE / 2};
     }
 
-    /** Screen-space position of a toggle, for tests and tooling. */
-    public int[] toggleCenter(SourceType type) {
-        int index = toggles.indexOf(type);
-        return new int[]{leftPos + toggleX(index) + TOGGLE_SIZE / 2, topPos + TOGGLE_Y + TOGGLE_SIZE / 2};
+    private boolean isOverGear(double mouseX, double mouseY) {
+        double x = mouseX - leftPos - GEAR_X;
+        double y = mouseY - topPos - TRAY_Y;
+        return x >= 0 && x < BUTTON_SIZE && y >= 0 && y < BUTTON_SIZE;
     }
 
-    @Nullable
-    private SourceType toggleAt(double mouseX, double mouseY) {
-        double y = mouseY - topPos - TOGGLE_Y;
-        if (y < 0 || y >= TOGGLE_SIZE) {
-            return null;
-        }
-        for (int i = 0; i < toggles.size(); i++) {
-            double x = mouseX - leftPos - toggleX(i);
-            if (x >= 0 && x < TOGGLE_SIZE) {
-                return toggles.get(i);
-            }
-        }
-        return null;
+    private boolean isOverSearchSummary(double mouseX, double mouseY) {
+        double x = mouseX - leftPos - 10;
+        double y = mouseY - topPos - TRAY_Y;
+        return x >= 0 && x < font.width(searchSummary()) && y >= 0 && y < BUTTON_SIZE;
     }
 
     private void centered(GuiGraphics graphics, Component text, int y, int color) {

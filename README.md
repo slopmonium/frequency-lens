@@ -61,11 +61,8 @@ the Ender Item Link on top of the tank.*
     it from **EMI**. The slot shows the fluid.
   * The slot takes a copy of the type only; your item stays where it is.
   * Click the slot with an empty hand (or shift-click it) to clear it.
-* **Search in:** the toggles at the bottom of the panel choose which kinds of ender storage are searched:
-  Ender Drawers, and with GregTech also Ender Item Links and Ender Fluid Links. A crossed-out toggle is
-  skipped. The choice is saved on the lens, and its tooltip lists any skipped kinds. Only kinds from
-  installed mods are shown, and a kind is only searched for what it can hold: items for drawers and
-  item links, fluids for fluid links.
+* The bottom of the panel says which kinds of storage are searched ("Searching all kinds", or
+  "Searching 2 of 3 kinds"). Hover it for the list. The **gear button** opens the lens settings.
 * When a filter is set, the lens searches the nearby ender storage (within the server's view distance).
   While you hold that lens in either hand, every storage whose shared contents hold the item or fluid
   gets an outline. The menu and the action bar show how many places and frequencies were found.
@@ -91,10 +88,19 @@ lava bucket).*
 
 *Hovering the result line shows the colour key for the diamond search.*
 
-<img src="docs/screenshots/menu-search-in-toggles.png" alt="Search in toggles with Ender Item Links crossed out and its tooltip" width="570">
+### Lens settings
+The gear button in the lens menu opens **Lens Settings**, drawn over the menu. The back arrow, Escape
+or the inventory key returns to the menu. Settings are saved on the lens, so each lens keeps its own.
+Hover a setting's name for what it does.
 
-*The **Search in** toggles with Ender Item Links skipped: the diamond search drops from 9 places to the
-6 drawers.*
+* **Search in:** which kinds of ender storage searches look in: Ender Drawers, and with GregTech also
+  Ender Item Links and Ender Fluid Links. A crossed-out toggle is skipped, and the lens tooltip lists
+  skipped kinds. Only kinds from installed mods are shown, and a kind is only searched for what it can
+  hold: items for drawers and item links, fluids for fluid links.
+
+<img src="docs/screenshots/settings-search-in.png" alt="Lens Settings with the Search in toggles, Ender Item Links crossed out, and its tooltip" width="570">
+
+*Search in with Ender Item Links skipped: the diamond search drops from 9 places to 6.*
 
 <img src="docs/screenshots/tooltip.png" alt="Lens tooltip showing the linked frequency and the search filter" width="570">
 
@@ -156,8 +162,16 @@ The mod must be installed on both the client and the server.
   `AbstractContainerMenu#clicked` is intercepted for the slot and stores a 1-count copy of the cursor
   item (or, on right-click, the fluid in it); `quickMoveStack` copies instead of moving. `canDragTo` and `canTakeItemForPickAll` keep
   drag-splitting and double-click collection away from the slot. The lens's own inventory slot is
-  locked while the menu is open. A fluid filter and the selected kinds reach the client through
-  vanilla `DataSlot`s, and the kind toggles are vanilla menu-button clicks (`clickMenuButton`).
+  locked while the menu is open. A fluid filter and every setting's value reach the client through
+  vanilla `DataSlot`s.
+* **Settings (`settings/`, `client/settings/`).** Each option is a `LensSetting`: a small int read
+  from and written to the lens NBT, listed in `LensSettings.ALL`. The lens menu keeps a synced copy of
+  each one, and `LensSettingsScreen` is a plain screen drawn over that menu, which stays open on the
+  server. A row (`SettingRow`) draws a setting and turns clicks into a new value. The screen shows
+  that value at once and sends it in `ChangeSettingPacket`; the server sanitizes it and stores it on
+  the lens. The panel grows with its rows and scrolls when they don't fit. **To add an option:**
+  implement `LensSetting` and add it to `LensSettings.ALL`, add a `SettingRow` for it in
+  `SettingRows`, and add its `gui.frequencylens.setting.<id>` and `.description` lang keys.
 * **EMI (`compat/emi`).** An `@EmiEntrypoint` plugin registers an `EmiDragDropHandler.SlotBased` for
   the phantom slot. A dropped item or fluid is sent to the server in `SetFilterPacket`. The server accepts it
   only for the lens menu the player actually has open. EMI is never required: the plugin is only
@@ -213,11 +227,11 @@ generated release notes.
 frequencies and GregTech hulls carrying Ender Item/Fluid Link covers. It then drives the real client to
 link the lens, open the menu, set the phantom slot and take screenshots. It also logs PASS/FAIL checks:
 offhand and put-away visibility, clearing, shift-click, the locked slot, real EMI drag and drop of an
-item and of a fluid, the storage-kind toggles, per-frequency search colours and the colour key, a
-bucket-set fluid search, linking to a GregTech cover, and the face grid (the centre and an edge cell
-link to the right covers; a cell with no link leaves the lens alone and doesn't open the machine). It is
-never included in the release jar. The screenshots in this README come from it (cropped, in
-`docs/screenshots`).
+item and of a fluid, the settings screen (gear, back button, inventory key, Escape) and its storage-kind
+toggles, per-frequency search colours and the colour key, a bucket-set fluid search, linking to a
+GregTech cover, and the face grid (the centre and an edge cell link to the right covers; a cell with no
+link leaves the lens alone and doesn't open the machine). It is never included in the release jar. The
+screenshots in this README come from it (cropped, in `docs/screenshots`).
 
 ```
 xvfb-run -s "-screen 0 1600x900x24 +extension GLX" ./gradlew runScreenshots
