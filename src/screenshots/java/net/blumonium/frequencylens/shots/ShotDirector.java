@@ -46,6 +46,7 @@ import org.slf4j.Logger;
 import java.lang.reflect.Field;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
@@ -321,6 +322,11 @@ public final class ShotDirector {
                 () -> actionBar().contains("No Ender Item or Fluid Link on the west side"));
         check("...keeps the lens's frequency and doesn't open the tank", 1000,
                 () -> "gt_fluid:public:FFFFFFFF".equals(lensFrequency()) && mc.screen == null);
+        // --- a drawer locked to an item still counts with 0 of it stored ---
+        step("locked: search for emeralds", 300, () -> mc.getSingleplayerServer().executeBlocking(() ->
+                net.blumonium.frequencylens.item.LensData.setFilter(serverLens(), LensFilter.item(Items.EMERALD))));
+        check("emerald search finds the locked empty drawer, not the unlocked one (1)", 15000,
+                () -> isItemFilter(Items.EMERALD) && visible(HighlightChannel.SEARCH) == 1);
         step("quit", 1500, mc::stop);
     }
 
@@ -358,6 +364,7 @@ public final class ShotDirector {
 
             String linked = UUID.randomUUID().toString();
             String decoy = UUID.randomUUID().toString();
+            BlockPos decoyPos;
 
             // Clear a small viewing area in front of the player so nothing blocks the first drawer.
             for (int x = -6; x <= 6; x++) {
@@ -372,7 +379,7 @@ public final class ShotDirector {
             // Drawer you click (on the surface, facing the player).
             clicked = placeDrawerAtSurface(level, 0, 3, 0, linked);
             // Decoy right next to it on a different frequency: must NOT be highlighted.
-            placeDrawerAtSurface(level, 2, 3, 0, decoy);
+            decoyPos = placeDrawerAtSurface(level, 2, 3, 0, decoy);
             placeDrawerAtSurface(level, -2, 3, 0, decoy);
 
             // Linked drawers hidden in the level geometry.
@@ -421,11 +428,27 @@ public final class ShotDirector {
                 tile.getStorage().insertItem(0, new ItemStack(Items.GOLD_INGOT, 32), false);
             }
 
+            // Emerald drawers, both emptied: one locked to emeralds (still a place for them), one not
+            // (it forgets the item once empty, so it must not match).
+            BlockPos lockedEmpty = placeDrawerAtSurface(level, -6, 16, -3, UUID.randomUUID().toString());
+            BlockPos unlockedEmpty = placeDrawerAtSurface(level, 7, 18, -3, UUID.randomUUID().toString());
+            for (BlockPos pos : List.of(lockedEmpty, unlockedEmpty)) {
+                if (level.getBlockEntity(pos) instanceof EnderDrawerTile tile) {
+                    tile.getStorage().insertItem(0, new ItemStack(Items.EMERALD, 5), false);
+                    if (pos.equals(lockedEmpty)) {
+                        tile.setLocked(true);
+                    }
+                    tile.getStorage().extractItem(0, 5, false);
+                    LOG.info("[shots] emerald drawer {} locked={} left={}", pos, pos.equals(lockedEmpty),
+                            tile.getStorage().getStackInSlot(0));
+                }
+            }
+
             // Put something in each shared inventory so the linked drawers visibly match.
             if (level.getBlockEntity(clicked) instanceof EnderDrawerTile tile) {
                 tile.getStorage().insertItem(0, new ItemStack(Items.ENDER_PEARL, 64), false);
             }
-            BlockPos decoyPos = clicked.offset(2, 0, 0);
+            // (decoyPos is where the drawer actually went: the surface beside the clicked one can be higher or lower.)
             if (level.getBlockEntity(decoyPos) instanceof EnderDrawerTile tile) {
                 tile.getStorage().insertItem(0, new ItemStack(Items.DIAMOND, 64), false);
             }

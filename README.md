@@ -69,6 +69,8 @@ the Ender Item Link on top of the tank.*
 * When a filter is set, the lens searches the nearby ender storage (within the server's view distance).
   While you hold that lens in either hand, every storage whose shared contents hold the item or fluid
   gets an outline. The menu and the action bar show how many places and frequencies were found.
+* An Ender Drawer **locked** to the searched item counts too, even when it holds none of it, since
+  it is still a place for that item. An unlocked drawer forgets its item once empty, so it does not.
 * **Each frequency in the result gets its own colour**, so you can tell which matches share contents.
   Colours come from a palette of bright, well-separated hues: gold, cyan, red, lime, blue, orange,
   pink, mint and white. Purple is never used, since it means the linked frequency. A frequency keeps
