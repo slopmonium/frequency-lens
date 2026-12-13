@@ -20,6 +20,11 @@ import java.util.Locale;
 public enum SourceType {
     /** Functional Storage's Ender Drawer: item storage shared by frequency. */
     ENDER_DRAWER("functionalstorage", "functionalstorage:ender_drawer", true, false),
+    /**
+     * Functional Storage's normal drawers (standard, compacting, simple compacting, and their framed
+     * versions). No frequency: each drawer is its own storage. Item searches only.
+     */
+    DRAWER("functionalstorage", "functionalstorage:oak_1", true, false),
     /** GregTech CEu Modern (StarT fork) Ender Item Link cover: item storage shared by channel. */
     ENDER_ITEM_LINK("gtceu", "gtceu:ender_item_link_cover", true, false),
     /** GregTech CEu Modern (StarT fork) Ender Fluid Link cover: a tank shared by channel. */

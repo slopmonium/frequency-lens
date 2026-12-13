@@ -91,7 +91,7 @@ public final class ScanManager {
             keepFresh(player, state, HighlightChannel.FREQUENCY, frequency, now,
                     () -> new ScanJob(HighlightChannel.FREQUENCY, frequency, player.level().dimension(),
                             player.blockPosition(), chunkRadius(player),
-                            candidate -> candidate.frequency().equals(frequency)));
+                            candidate -> candidate.shared() && candidate.frequency().equals(frequency)));
 
             ItemStack lens = LensData.heldSearchLens(player);
             LensFilter filter = lens.isEmpty() ? null : LensData.getFilter(lens);
@@ -147,12 +147,25 @@ public final class ScanManager {
 
     private static ScanJob search(ServerPlayer player, String key, LensFilter filter, int sources) {
         // Storages on one frequency share their contents, so each frequency is only checked once per scan.
+        // Normal drawers don't share anything, so each one is checked itself.
         Map<String, Boolean> cache = new HashMap<>();
         return new ScanJob(HighlightChannel.SEARCH, key, player.level().dimension(),
                 player.blockPosition(), chunkRadius(player),
                 candidate -> (sources & candidate.type().bit()) != 0
                         && candidate.type().canHold(filter.kind())
-                        && cache.computeIfAbsent(candidate.frequency(), f -> candidate.contents().test(filter)));
+                        && (candidate.shared()
+                        ? cache.computeIfAbsent(candidate.frequency(), f -> holds(candidate, filter))
+                        : holds(candidate, filter)));
+    }
+
+    private static boolean holds(Candidate candidate, LensFilter filter) {
+        try {
+            return candidate.contents().test(filter);
+        } catch (RuntimeException e) {
+            // Another mod's storage can throw while reporting its contents; skip it instead of stopping the scan.
+            FrequencyLens.LOGGER.debug("Could not read the contents of {} at {}", candidate.type(), candidate.pos(), e);
+            return false;
+        }
     }
 
     private static void runJobs(ServerPlayer player, PlayerState state, long now) {
@@ -187,6 +200,10 @@ public final class ScanManager {
         Component name = filter == null ? Component.literal(filterKey) : filter.displayName();
         Component message = job.foundCount() == 0
                 ? Component.translatable("message.frequencylens.search_none", name).withStyle(ChatFormatting.GRAY)
+                : job.frequencyCount() == 0
+                ? Component.translatable("message.frequencylens.search_found_places", name,
+                        LensData.count("places", job.foundCount()).withStyle(ChatFormatting.GOLD))
+                        .withStyle(ChatFormatting.YELLOW)
                 : Component.translatable("message.frequencylens.search_found", name,
                         LensData.count("places", job.foundCount()).withStyle(ChatFormatting.GOLD),
                         LensData.count("frequencies", job.frequencyCount()).withStyle(ChatFormatting.GOLD))

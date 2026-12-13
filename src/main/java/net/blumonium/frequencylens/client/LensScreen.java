@@ -174,9 +174,12 @@ public class LensScreen extends AbstractContainerScreen<LensMenu> {
             return Component.translatable("gui.frequencylens.searching", ".".repeat(dots));
         }
         if (entry.status() == HighlightState.Status.RESULT && !entry.targets().isEmpty()) {
-            return Component.translatable("gui.frequencylens.found",
-                    LensData.count("places", entry.targets().size()),
-                    LensData.count("frequencies", entry.groups()));
+            int frequencies = Frequencies.countFrequencies(entry.frequencies());
+            return frequencies == 0
+                    ? LensData.count("places", entry.targets().size())
+                    : Component.translatable("gui.frequencylens.found",
+                            LensData.count("places", entry.targets().size()),
+                            LensData.count("frequencies", frequencies));
         }
         return Component.translatable("gui.frequencylens.not_found");
     }

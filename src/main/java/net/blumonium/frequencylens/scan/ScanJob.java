@@ -105,7 +105,8 @@ public final class ScanJob {
         return found.size();
     }
 
+    /** Real frequencies among the results (normal drawers, grouped together, don't count). */
     public int frequencyCount() {
-        return groups.size();
+        return Frequencies.countFrequencies(groups.keySet());
     }
 }

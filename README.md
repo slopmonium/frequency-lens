@@ -80,11 +80,22 @@ the Ender Item Link on top of the tank.*
   * The slot takes a copy of the type only; your item stays where it is.
   * Click the slot with an empty hand (or shift-click it) to clear it.
 * The bottom of the panel says which kinds of storage are searched ("Searching all kinds", or
-  "Searching 2 of 3 kinds"). Hover it for the list. The **gear button** opens the lens settings.
-* When a filter is set, the lens searches the nearby ender storage (within the server's view distance).
-  While you hold that lens in either hand, every storage whose shared contents hold the item or fluid
-  gets an outline. The menu and the action bar show how many places and frequencies were found.
-* An Ender Drawer **locked** to the searched item counts too, even when it holds none of it, since
+  "Searching 2 of 4 kinds"). Hover it for the list. The **gear button** opens the lens settings.
+* When a filter is set, the lens searches the nearby storage (within the server's view distance).
+  While you hold that lens in either hand, every storage that holds the item or fluid gets an
+  outline. The menu and the action bar show how many places and frequencies were found.
+* **Normal drawers** are searched too, for items: Functional Storage's standard, compacting and simple
+  compacting drawers, framed or not. They have no frequency, so they all share **one colour** and one
+  "Drawers (no frequency)" line in the colour key, and they don't count towards the frequencies found.
+  Storage controllers aren't searched themselves, since their drawers are found one by one. Switch
+  Drawers off in the lens settings to search only ender storage.
+
+  <img src="docs/screenshots/menu-drawers-legend.png" alt="Colour key for a redstone search: Drawers (no frequency) 2 places, and one Ender Drawer frequency with 1 place" width="570">
+
+  *A redstone search: two normal drawers share the pink "Drawers" line, and the ender drawer's
+  frequency has its own colour. The result counts 3 places on 1 frequency.*
+
+* A drawer **locked** to the searched item counts too, even when it holds none of it, since
   it is still a place for that item. An unlocked drawer forgets its item once empty, so it does not.
 * **Each frequency in the result gets its own colour**, so you can tell which matches share contents.
   Colours come from a palette of bright, well-separated hues: gold, cyan, red, lime, blue, orange,
@@ -113,8 +124,8 @@ The gear button in the lens menu opens **Lens Settings**, drawn over the menu. T
 or the inventory key returns to the menu. Settings are saved on the lens, so each lens keeps its own.
 Hover a setting's name for what it does.
 
-* **Search in:** which kinds of ender storage searches look in: Ender Drawers, and with GregTech also
-  Ender Item Links and Ender Fluid Links. A crossed-out toggle is skipped, and the lens tooltip lists
+* **Search in:** which kinds of storage searches look in: Ender Drawers, normal Drawers, and with
+  GregTech also Ender Item Links and Ender Fluid Links. A crossed-out toggle is skipped, and the lens tooltip lists
   skipped kinds. Only kinds from installed mods are shown, and a kind is only searched for what it can
   hold: items for drawers and item links, fluids for fluid links.
 

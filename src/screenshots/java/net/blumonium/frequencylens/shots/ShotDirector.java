@@ -403,6 +403,44 @@ public final class ShotDirector {
                 net.blumonium.frequencylens.item.LensData.setFilter(serverLens(), LensFilter.item(Items.EMERALD))));
         check("emerald search finds the locked empty drawer, not the unlocked one (1)", 15000,
                 () -> isItemFilter(Items.EMERALD) && visible(HighlightChannel.SEARCH) == 1);
+        // --- normal drawers: searched alongside ender storage, grouped as one "Drawers" entry ---
+        step("drawers: clear action bar", 300, () -> mc.gui.setOverlayMessage(Component.empty(), false));
+        step("drawers: search for redstone", 300, () -> mc.getSingleplayerServer().executeBlocking(() ->
+                net.blumonium.frequencylens.item.LensData.setFilter(serverLens(), LensFilter.item(Items.REDSTONE))));
+        check("redstone search finds 2 normal drawers and 1 ender drawer (3), not the cobblestone drawer", 15000,
+                () -> isItemFilter(Items.REDSTONE) && visible(HighlightChannel.SEARCH) == 3);
+        check("normal drawers share one \"Drawers\" group, the ender drawer has its own frequency", 1000, () -> {
+            var entry = net.blumonium.frequencylens.client.HighlightState.get(HighlightChannel.SEARCH);
+            int drawers = entry.frequencies().indexOf(net.blumonium.frequencylens.scan.Frequencies.DRAWERS_GROUP);
+            LOG.info("[shots] redstone groups {} counts {}", entry.frequencies(), java.util.Arrays.toString(entry.counts()));
+            return entry.groups() == 2 && drawers >= 0 && entry.counts()[drawers] == 2;
+        });
+        check("the result message counts only real frequencies (3 places on 1 frequency)", 5000,
+                () -> actionBar().contains("found in 3 places on 1 frequency"));
+        step("drawers: stand back", 300, () -> teleport(anchor.offset(-4, 18, 0), 0.0F, 62.0F));
+        step("shot: drawers search", 4000, () -> shot("28_normal_drawers_search.png"));
+        step("drawers: open lens menu", 800, () -> mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND));
+        step("drawers: hover status line", 800, this::hoverStatus);
+        check("the colour key lists the drawers as one line", 3000, () -> {
+            var legend = lensScreen().legendTooltip();
+            return legend != null && legend.size() == 3
+                    && legend.stream().anyMatch(line -> line.getString().contains("Drawers (no frequency)"));
+        });
+        step("shot: drawers legend", 500, () -> shot("29_normal_drawers_legend.png"));
+        step("drawers: close menu", 300, () -> mc.player.closeContainer());
+        step("drawers: skip Drawers", 300, () -> mc.getSingleplayerServer().executeBlocking(() ->
+                net.blumonium.frequencylens.item.LensData.setSourceEnabled(serverLens(), SourceType.DRAWER, false)));
+        check("skipping Drawers leaves only the ender drawer (1)", 15000,
+                () -> visible(HighlightChannel.SEARCH) == 1 && !net.blumonium.frequencylens.client.HighlightState
+                        .get(HighlightChannel.SEARCH).frequencies()
+                        .contains(net.blumonium.frequencylens.scan.Frequencies.DRAWERS_GROUP));
+        step("drawers: search Drawers again", 300, () -> mc.getSingleplayerServer().executeBlocking(() ->
+                net.blumonium.frequencylens.item.LensData.setSourceEnabled(serverLens(), SourceType.DRAWER, true)));
+        check("searching Drawers again finds all 3", 15000, () -> visible(HighlightChannel.SEARCH) == 3);
+        step("drawers: search for lapis", 300, () -> mc.getSingleplayerServer().executeBlocking(() ->
+                net.blumonium.frequencylens.item.LensData.setFilter(serverLens(), LensFilter.item(Items.LAPIS_LAZULI))));
+        check("lapis search finds the locked empty standard and compacting drawers, not the unlocked one (2)",
+                15000, () -> isItemFilter(Items.LAPIS_LAZULI) && visible(HighlightChannel.SEARCH) == 2);
         // --- AE2 P2P tunnels: the linked frequency highlights every tunnel on it ---
         check("P2P tunnels are a frequency kind, not a search kind", 1000,
                 () -> SourceType.available().contains(SourceType.P2P_TUNNEL)
@@ -563,6 +601,7 @@ public final class ShotDirector {
                 tile.getStorage().insertItem(0, new ItemStack(Items.DIAMOND, 64), false);
             }
 
+            buildNormalDrawers(level);
             buildGregTech(level, player);
             buildAe2(level, player);
 
@@ -612,6 +651,12 @@ public final class ShotDirector {
         GtScene.tank(level, hullB);
         GtScene.fluidLink(level, player, hullB, Direction.NORTH, GtScene.WHITE);
         GtScene.itemLink(level, player, hullB, Direction.UP, GtScene.WHITE);
+        // The face-grid shots look at this tank from two blocks north; keep trees out of that view.
+        for (int north = 1; north <= 2; north++) {
+            for (int up = 0; up <= 2; up++) {
+                level.setBlock(hullB.north(north).above(up), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+            }
+        }
 
         BlockPos hullC = surface(level, anchor.getX() + 10, anchor.getZ() + 20).below(3);
         GtScene.hull(level, hullC);
@@ -737,6 +782,77 @@ public final class ShotDirector {
             level.setBlock(pos.above(), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
         }
         return placeDrawer(level, pos, frequency);
+    }
+
+    /**
+     * Normal (non-ender) drawers for the redstone search: a standard drawer by the spawn and a buried
+     * compacting drawer holding redstone, an oak 2x2 holding cobblestone (must not match), and an Ender
+     * Drawer with redstone on its own frequency.
+     */
+    private void buildNormalDrawers(ServerLevel level) {
+        BlockPos oak = surface(level, anchor.getX() - 1, anchor.getZ() + 6);
+        level.setBlock(oak.above(), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+        placeNormalDrawer(level, oak, "oak_1", new ItemStack(Items.REDSTONE, 64));
+        placeNormalDrawer(level, surface(level, anchor.getX() + 3, anchor.getZ() + 12).below(3), "compacting_drawer",
+                new ItemStack(Items.REDSTONE, 90));
+        BlockPos decoy = surface(level, anchor.getX() + 1, anchor.getZ() + 6);
+        level.setBlock(decoy.above(), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+        placeNormalDrawer(level, decoy, "oak_2", new ItemStack(Items.COBBLESTONE, 64));
+        // Emptied of lapis: a standard and a compacting drawer locked to it (still places for it), and an
+        // unlocked standard drawer (forgets the item once empty, so it must not match).
+        emptiedDrawer(level, surface(level, anchor.getX() - 3, anchor.getZ() + 14).below(2), "oak_1", true);
+        emptiedDrawer(level, surface(level, anchor.getX() + 5, anchor.getZ() + 15).below(2), "compacting_drawer", true);
+        emptiedDrawer(level, surface(level, anchor.getX(), anchor.getZ() + 16).below(2), "oak_1", false);
+        BlockPos ender = placeDrawerAtSurface(level, -10, 9, 0, UUID.randomUUID().toString());
+        if (level.getBlockEntity(ender) instanceof EnderDrawerTile tile) {
+            tile.getStorage().insertItem(0, new ItemStack(Items.REDSTONE, 16), false);
+        }
+    }
+
+    private void emptiedDrawer(ServerLevel level, BlockPos pos, String blockId, boolean locked) {
+        placeNormalDrawer(level, pos, blockId, new ItemStack(Items.LAPIS_LAZULI, 18));
+        if (level.getBlockEntity(pos) instanceof com.buuz135.functionalstorage.block.tile.ItemControllableDrawerTile<?> tile) {
+            tile.setLocked(locked);
+            net.minecraftforge.items.IItemHandler storage = tile.getStorage();
+            for (int slot = 0; slot < storage.getSlots(); slot++) {
+                for (int i = 0; i < 100 && !storage.getStackInSlot(slot).isEmpty(); i++) {
+                    storage.extractItem(slot, 64, false);
+                }
+            }
+            List<String> slots = new java.util.ArrayList<>();
+            for (int slot = 0; slot < storage.getSlots(); slot++) {
+                slots.add(storage.getStackInSlot(slot).toString());
+            }
+            LOG.info("[shots] emptied {} at {} locked={} now {}", blockId, pos, locked, slots);
+        }
+    }
+
+    private void placeNormalDrawer(ServerLevel level, BlockPos pos, String blockId, ItemStack contents) {
+        Block block = ForgeRegistries.BLOCKS.getValue(FrequencyLens.id("functionalstorage", blockId));
+        level.setBlock(pos, facing(block.defaultBlockState(), Direction.NORTH), Block.UPDATE_ALL);
+        if (level.getBlockEntity(pos) instanceof com.buuz135.functionalstorage.block.tile.ItemControllableDrawerTile<?> tile) {
+            net.minecraftforge.items.IItemHandler storage = tile.getStorage();
+            if (storage instanceof com.buuz135.functionalstorage.inventory.CompactingInventoryHandler compacting
+                    && !compacting.isSetup()) {
+                // A compacting drawer only accepts items once it knows its recipe chain; the tile
+                // does this on the first right-click, so mirror it here.
+                com.buuz135.functionalstorage.util.CompactingUtil util =
+                        new com.buuz135.functionalstorage.util.CompactingUtil(level, blockId.contains("simple") ? 2 : 3);
+                util.setup(contents.copyWithCount(1));
+                compacting.setup(util);
+            }
+            ItemStack rest = contents.copy();
+            for (int slot = 0; slot < storage.getSlots() && !rest.isEmpty(); slot++) {
+                rest = storage.insertItem(slot, rest, false);
+            }
+            List<String> slots = new java.util.ArrayList<>();
+            for (int slot = 0; slot < storage.getSlots(); slot++) {
+                slots.add(storage.getStackInSlot(slot).toString());
+            }
+            LOG.info("[shots] {} at {} holds {}", blockId, pos, slots);
+        } else {
+            LOG.warn("[shots] no drawer block entity for {} at {}", blockId, pos);
+        }
     }
 
     private BlockPos placeDrawer(ServerLevel level, BlockPos pos, String frequency) {

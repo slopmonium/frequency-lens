@@ -16,7 +16,10 @@ import java.util.UUID;
  *     (four hex digits). AE2 frequencies belong to one ME network, so two separate networks that happen
  *     to share a frequency are highlighted together.</li>
  * </ul>
- * Lenses linked before keys had a prefix stored the bare drawer frequency; {@link #normalize} upgrades it.
+ * Search results are grouped by these keys. Normal drawers, which have no frequency, are all grouped under
+ * {@link #DRAWERS_GROUP}, which is never a lens frequency.
+ *
+ * <p>Lenses linked before keys had a prefix stored the bare drawer frequency; {@link #normalize} upgrades it.
  */
 public final class Frequencies {
     public static final String DRAWER = "fs";
@@ -24,6 +27,8 @@ public final class Frequencies {
     public static final String GT_FLUID = "gt_fluid";
     public static final String AE2_P2P = "ae2_p2p";
     public static final String PUBLIC = "public";
+    /** The search-result group of every normal (non-ender) drawer. Not a frequency. */
+    public static final String DRAWERS_GROUP = "fs_drawers";
 
     private Frequencies() {
     }
@@ -40,6 +45,11 @@ public final class Frequencies {
         return AE2_P2P + ":" + String.format("%04X", frequency);
     }
 
+    /** How many of these result-group keys are real frequencies (all but {@link #DRAWERS_GROUP}). */
+    public static int countFrequencies(java.util.Collection<String> keys) {
+        return keys.size() - (keys.contains(DRAWERS_GROUP) ? 1 : 0);
+    }
+
     @Nullable
     public static String normalize(@Nullable String key) {
         if (key == null || key.isEmpty()) {
@@ -53,6 +63,9 @@ public final class Frequencies {
      * "P2P 1A2B" for an AE2 P2P tunnel.
      */
     public static MutableComponent describe(String key) {
+        if (key.equals(DRAWERS_GROUP)) {
+            return Component.translatable("frequencylens.frequency." + DRAWERS_GROUP);
+        }
         String[] parts = key.split(":", 3);
         if (parts.length == 2 && parts[0].equals(AE2_P2P)) {
             return Component.translatable("frequencylens.frequency." + AE2_P2P, parts[1]);
