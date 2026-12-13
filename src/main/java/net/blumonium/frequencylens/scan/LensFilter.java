@@ -105,6 +105,12 @@ public record LensFilter(Kind kind, ResourceLocation id) {
         return item != null && !stack.isEmpty() && stack.is(item);
     }
 
+    /** Whether {@code stack} is this item, whatever its count (so a 0-count "type" stack still matches). */
+    public boolean matchesType(ItemStack stack) {
+        Item item = asItem();
+        return item != null && item != Items.AIR && stack.getItem() == item;
+    }
+
     public boolean matches(FluidStack stack) {
         Fluid fluid = asFluid();
         return fluid != null && !stack.isEmpty() && stack.getFluid().isSame(fluid);
