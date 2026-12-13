@@ -39,6 +39,24 @@ public final class LensRenderTypes extends RenderType {
                     .setWriteMaskState(COLOR_WRITE)
                     .createCompositeState(false));
 
+    /** Tracer lines from the player to highlighted storages: like the outlines, but thinner. */
+    public static final RenderType TRACER_THROUGH_WALLS = create(
+            "frequencylens_tracer",
+            DefaultVertexFormat.POSITION_COLOR_NORMAL,
+            VertexFormat.Mode.LINES,
+            1024,
+            false,
+            false,
+            CompositeState.builder()
+                    .setShaderState(RENDERTYPE_LINES_SHADER)
+                    .setLineState(new LineStateShard(OptionalDouble.of(2.0D)))
+                    .setLayeringState(DISABLE_DEPTH)
+                    .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
+                    .setDepthTestState(NO_DEPTH_TEST)
+                    .setCullState(NO_CULL)
+                    .setWriteMaskState(COLOR_WRITE)
+                    .createCompositeState(false));
+
     public static final RenderType FILL_THROUGH_WALLS = create(
             "frequencylens_fill",
             DefaultVertexFormat.POSITION_COLOR,

@@ -3,10 +3,12 @@ package net.blumonium.frequencylens.shots;
 import com.buuz135.functionalstorage.block.tile.EnderDrawerTile;
 import com.mojang.logging.LogUtils;
 import net.blumonium.frequencylens.FrequencyLens;
+import net.blumonium.frequencylens.client.HighlightRenderer;
 import net.blumonium.frequencylens.network.HighlightChannel;
 import net.blumonium.frequencylens.client.settings.LensSettingsScreen;
 import net.blumonium.frequencylens.scan.LensFilter;
 import net.blumonium.frequencylens.scan.SourceType;
+import net.blumonium.frequencylens.settings.LensSettings;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
@@ -282,6 +284,52 @@ public final class ShotDirector {
         });
         step("shot: legend", 500, () -> shot("15b_menu_frequency_legend.png"));
         step("legend: park mouse", 10, () -> setMouse(mc.mouseHandler, 0, 0));
+        // --- tracer lines: switched on in the settings, drawn from the feet to every highlight ---
+        step("tracers: open settings", 300, () -> lensScreen().openSettings());
+        check("tracer lines start off", 1000, () -> !LensSettings.TRACERS.isOn(serverLens())
+                && ((net.blumonium.frequencylens.menu.LensMenu) mc.player.containerMenu)
+                        .getSetting(LensSettings.TRACERS) == 0);
+        step("tracers: click switch", 300, () -> clickAt(settingsScreen().switchCenter(LensSettings.TRACERS)));
+        check("the switch turns tracer lines on, on the lens itself", 5000,
+                () -> LensSettings.TRACERS.isOn(serverLens())
+                        && LensSettings.TRACERS.isOn(mc.player.getInventory().getItem(0)));
+        check("turning tracers on keeps the search (9)", 1000, () -> visible(HighlightChannel.SEARCH) == 9);
+        step("tracers: hover label", 300, () -> hover(new int[] {settingsScreen().switchCenter(LensSettings.TRACERS)[0]
+                - 110, settingsScreen().switchCenter(LensSettings.TRACERS)[1]}));
+        step("shot: settings tracer tooltip", 300, () -> shot("23a_settings_tracers_tooltip.png"));
+        step("tracers: park mouse in settings", 10, () -> setMouse(mc.mouseHandler, 0, 0));
+        step("shot: settings tracers on", 300, () -> shot("23_settings_tracers_on.png"));
+        step("tracers: close menu", 500, () -> mc.player.closeContainer());
+        step("tracers: third person behind and above", 300, () -> {
+            mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK);
+            teleport(anchor.offset(0, 5, -7), 0.0F, 30.0F);
+        });
+        check("one tracer line per highlighted storage, in both channels", 15000, () -> {
+            int expected = visible(HighlightChannel.FREQUENCY) + visible(HighlightChannel.SEARCH);
+            LOG.info("[shots] tracers drawn {} expected {}", HighlightRenderer.lastTracerCount(), expected);
+            return expected > 9 && HighlightRenderer.lastTracerCount() == expected;
+        });
+        step("shot: tracers third person", 3000, () -> shot("24_tracers_third_person.png"));
+        step("tracers: first person overview", 300, () -> {
+            mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+            teleport(anchor.offset(0, 22, -8), 0.0F, 48.0F);
+        });
+        step("shot: tracers overview", 6000, () -> shot("25_tracers_overview.png"));
+        step("tracers: stow lens", 300, () -> mc.player.getInventory().selected = 1);
+        check("no tracer lines while the lens is put away", 3000, () -> HighlightRenderer.lastTracerCount() == 0);
+        step("tracers: back to ground", 300, () -> {
+            mc.player.getInventory().selected = 0;
+            teleport(anchor, 0.0F, 18.0F);
+        });
+        step("tracers: reopen lens menu", 1500, () -> mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND));
+        step("tracers: reopen settings", 800, () -> lensScreen().openSettings());
+        step("tracers: switch off", 300, () -> clickAt(settingsScreen().switchCenter(LensSettings.TRACERS)));
+        check("the switch turns tracer lines off again", 5000, () -> !LensSettings.TRACERS.isOn(serverLens())
+                && HighlightRenderer.lastTracerCount() == 0);
+        step("tracers: back", 300, () -> clickAt(settingsScreen().backButtonCenter()));
+        check("back on the lens menu after the tracer checks", 3000,
+                () -> mc.screen instanceof net.blumonium.frequencylens.client.LensScreen);
+        step("tracers: park mouse", 10, () -> setMouse(mc.mouseHandler, 0, 0));
         // --- fluid search: right-click the phantom slot with a lava bucket ---
         step("fluid: pick up lava bucket", 300, () -> click(2));
         step("fluid: right-click phantom slot", 300, () -> mc.gameMode.handleInventoryMouseClick(

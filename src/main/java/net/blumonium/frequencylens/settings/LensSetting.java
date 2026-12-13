@@ -10,8 +10,10 @@ import net.minecraft.world.item.ItemStack;
  * {@link LensMenu} keeps a synced copy of it for the screen, and the screen sends a new value to the
  * server with {@code ChangeSettingPacket}.
  *
- * <p>To add an option: implement this, add it to {@link LensSettings#ALL}, add a row for it in
- * {@code client.settings.SettingRows}, and add its {@code gui.frequencylens.setting.<id>} lang keys.
+ * <p>To add an option: implement this (or, for a yes/no option, just create a {@link BooleanSetting}),
+ * add it to {@link LensSettings#ALL}, and add its {@code gui.frequencylens.setting.<id>} and
+ * {@code gui.frequencylens.setting.<id>.description} lang keys. Anything but a {@link BooleanSetting}
+ * also needs a row in {@code client.settings.SettingRows}.
  */
 public interface LensSetting {
 

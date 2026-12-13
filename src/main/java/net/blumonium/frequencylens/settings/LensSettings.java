@@ -6,8 +6,12 @@ import java.util.List;
 
 /** Every lens setting, in the order the settings screen lists them. */
 public final class LensSettings {
+    /** Draw a line from the player's feet to every highlighted storage. */
+    public static final BooleanSetting TRACERS = new BooleanSetting("tracers", false);
+
     public static final List<LensSetting> ALL = List.of(
-            SearchSourcesSetting.INSTANCE);
+            SearchSourcesSetting.INSTANCE,
+            TRACERS);
 
     private LensSettings() {
     }

@@ -102,6 +102,14 @@ Hover a setting's name for what it does.
 
 *Search in with Ender Item Links skipped: the diamond search drops from 9 places to 6.*
 
+* **Tracer lines** (off by default): while you hold the lens, a line runs from your feet to every
+  highlighted storage, in that storage's highlight colour: purple for your linked frequency, and each
+  search frequency's own colour. Like the highlights, the lines show through blocks.
+
+<img src="docs/screenshots/tracers.png" alt="Tracer lines from the player's feet to every highlighted drawer, coloured like the highlights" width="570">
+
+*Tracer lines, seen from behind the player.*
+
 <img src="docs/screenshots/tooltip.png" alt="Lens tooltip showing the linked frequency and the search filter" width="570">
 
 ## Recipe (shaped)
@@ -169,9 +177,11 @@ The mod must be installed on both the client and the server.
   each one, and `LensSettingsScreen` is a plain screen drawn over that menu, which stays open on the
   server. A row (`SettingRow`) draws a setting and turns clicks into a new value. The screen shows
   that value at once and sends it in `ChangeSettingPacket`; the server sanitizes it and stores it on
-  the lens. The panel grows with its rows and scrolls when they don't fit. **To add an option:**
-  implement `LensSetting` and add it to `LensSettings.ALL`, add a `SettingRow` for it in
-  `SettingRows`, and add its `gui.frequencylens.setting.<id>` and `.description` lang keys.
+  the lens. The panel grows with its rows and scrolls when they don't fit. **To add an option:** for
+  a yes/no option, create a `BooleanSetting` (it gets an on/off switch row automatically); otherwise
+  implement `LensSetting` and add a `SettingRow` for it in `SettingRows`. Either way, add it to
+  `LensSettings.ALL` and add its `gui.frequencylens.setting.<id>` and `.description` lang keys.
+  Tracer lines are drawn by `HighlightRenderer` from the setting on the held lens.
 * **EMI (`compat/emi`).** An `@EmiEntrypoint` plugin registers an `EmiDragDropHandler.SlotBased` for
   the phantom slot. A dropped item or fluid is sent to the server in `SetFilterPacket`. The server accepts it
   only for the lens menu the player actually has open. EMI is never required: the plugin is only

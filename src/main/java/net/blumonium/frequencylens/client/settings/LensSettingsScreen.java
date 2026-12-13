@@ -201,6 +201,16 @@ public class LensSettingsScreen extends Screen {
         return new int[] {0, 0};
     }
 
+    /** Screen position of the middle of a yes/no setting's switch, for tests and tooling. */
+    public int[] switchCenter(LensSetting setting) {
+        for (SettingRow row : rows) {
+            if (row instanceof SwitchRow toggle && row.setting() == setting) {
+                return toggle.switchCenter(left + LIST_X, rowY(row), LIST_WIDTH);
+            }
+        }
+        return new int[] {0, 0};
+    }
+
     /** Screen position of the middle of the back button, for tests and tooling. */
     public int[] backButtonCenter() {
         return new int[] {left + BACK_X + BACK_SIZE / 2, top + BACK_Y + BACK_SIZE / 2};

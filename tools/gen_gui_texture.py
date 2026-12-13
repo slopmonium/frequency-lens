@@ -42,20 +42,24 @@ GLASS = (88, 38, 128)
 
 
 GEAR_U, BACK_U = 80, 100          # 20x20 button sprites at BUTTONS_V; hover reuses the outline at u=40
-# 12x12 glyphs: '#' light, '+' shade.
+# Glyphs: '#' light, '+' shade. The gear is 15x15 (an 8-tooth cog with a square axle hole, shaded on
+# its lower-right edges and inside the top-left of the hole); the arrow is 12x12.
 GEAR = [
-    "    ####    ",
-    "  # #++# #  ",
-    " ##########+",
-    "  ###++###+ ",
-    " ###+  +###+",
-    "####    ####",
-    "####    ####",
-    " ###+  +###+",
-    "  ###++###+ ",
-    " ##########+",
-    "  # #++# #  ",
-    "    ####    ",
+    "               ",
+    "      ##+      ",
+    "  #+  ##+  #+  ",
+    "  +#########+  ",
+    "   ########+   ",
+    "   ###+++##+   ",
+    " ####+   ####+ ",
+    " ####+   ####+ ",
+    " ++##+   ###++ ",
+    "   ########+   ",
+    "   ########+   ",
+    "  ##++###++#+  ",
+    "  ++  ##+  ++  ",
+    "      +++      ",
+    "               ",
 ]
 BACK = [
     "            ",
@@ -71,6 +75,10 @@ BACK = [
     "     #+     ",
     "            ",
 ]
+# On/off switch sprites (28x14) for yes/no settings, below the buttons: on, off, then the hover outline.
+SWITCH_V = BUTTONS_V + 22
+SWITCH_W, SWITCH_H = 28, 14
+SWITCH_ON_U, SWITCH_OFF_U, SWITCH_HOVER_U = 0, 30, 60
 GLYPH_LIGHT = (236, 222, 255, 255)
 GLYPH_SHADE = (150, 110, 200, 255)
 
@@ -264,8 +272,48 @@ def main(out):
     # --- settings (gear) and back (arrow) buttons: the "searched" button face with a glyph -------
     button(GEAR_U, (60, 30, 96), (34, 16, 58), TEAL + (255,), (40, 110, 110, 255))
     button(BACK_U, (60, 30, 96), (34, 16, 58), TEAL + (255,), (40, 110, 110, 255))
-    glyph(px, GEAR_U + 4, BUTTONS_V + 4, GEAR)
+    glyph(px, GEAR_U + 3, BUTTONS_V + 3, GEAR)
     glyph(px, BACK_U + 4, BUTTONS_V + 4, BACK)
+
+    # --- on/off switch: a rounded track with a square knob, right (lit) when on ----------------
+    def switch(u, on):
+        for y in range(SWITCH_H):
+            for x in range(SWITCH_W):
+                corner = (x in (0, SWITCH_W - 1)) and (y in (0, SWITCH_H - 1))
+                if corner:
+                    continue
+                if x in (0, SWITCH_W - 1) or y in (0, SWITCH_H - 1):
+                    px[u + x, SWITCH_V + y] = BLACK
+                elif y == 1:
+                    px[u + x, SWITCH_V + y] = (10, 40, 40, 255) if on else (14, 8, 22, 255)   # inset shadow
+                else:
+                    top, bottom = ((40, 150, 140), (24, 96, 92)) if on else ((30, 18, 44), (20, 12, 30))
+                    px[u + x, SWITCH_V + y] = lerp(top, bottom, (y - 2) / (SWITCH_H - 4)) + (255,)
+        k = 10                                                     # knob size
+        kx = SWITCH_W - 2 - k if on else 2
+        ky = 2
+        hi, fill, lo = (GOLD_HI, GOLD, GOLD_LO) if on else ((200, 186, 220, 255), (150, 132, 176, 255),
+                                                            (84, 70, 104, 255))
+        for y in range(k):
+            for x in range(k):
+                c = hi if (x == 0 or y == 0) else lo if (x == k - 1 or y == k - 1) else fill
+                px[u + kx + x, SWITCH_V + ky + y] = c
+        if on:                                                     # small "on" tick mark in the track
+            for y in range(4, SWITCH_H - 4):
+                px[u + 6, SWITCH_V + y] = TEAL + (255,)
+        else:                                                      # small "off" ring in the track
+            for (x, y) in [(18, 5), (19, 5), (20, 5), (17, 6), (21, 6), (17, 7), (21, 7), (18, 8), (19, 8),
+                           (20, 8)]:
+                px[u + x + 1, SWITCH_V + y] = (110, 90, 140, 255)
+
+    switch(SWITCH_ON_U, True)
+    switch(SWITCH_OFF_U, False)
+    for x in range(SWITCH_W):                                      # hover outline
+        for y in range(SWITCH_H):
+            edge = x in (0, SWITCH_W - 1) or y in (0, SWITCH_H - 1)
+            corner = (x in (0, SWITCH_W - 1)) and (y in (0, SWITCH_H - 1))
+            if edge and not corner:
+                px[SWITCH_HOVER_U + x, SWITCH_V + y] = GOLD_HI
 
     # --- seam into the vanilla inventory section ---------------------------------------------
     # gold divider bar, then the last two rows switch to vanilla bevel colours so the side borders

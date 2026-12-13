@@ -27,6 +27,8 @@ public final class LensData {
     public static final String TAG_FLUID_FILTER = "FluidFilter";
     /** Ids of the {@link SourceType}s switched off; anything not listed (including new kinds) is searched. */
     public static final String TAG_DISABLED_SOURCES = "DisabledSources";
+    /** Yes/no lens settings, by setting id; a setting at its default is left out. */
+    public static final String TAG_FLAGS = "Flags";
 
     private LensData() {
     }
@@ -134,6 +136,35 @@ public final class LensData {
      */
     public static String searchKey(LensFilter filter, int enabledSources) {
         return filter.key() + "@" + Integer.toHexString(enabledSources);
+    }
+
+    // ---- yes/no settings ------------------------------------------------------------------------
+
+    public static boolean getFlag(ItemStack stack, String id, boolean defaultValue) {
+        CompoundTag tag = stack.getTag();
+        if (tag == null || !tag.contains(TAG_FLAGS, Tag.TAG_COMPOUND)) {
+            return defaultValue;
+        }
+        CompoundTag flags = tag.getCompound(TAG_FLAGS);
+        return flags.contains(id, Tag.TAG_BYTE) ? flags.getBoolean(id) : defaultValue;
+    }
+
+    public static void setFlag(ItemStack stack, String id, boolean value, boolean defaultValue) {
+        CompoundTag tag = stack.getOrCreateTag();
+        CompoundTag flags = tag.getCompound(TAG_FLAGS);
+        if (value == defaultValue) {
+            flags.remove(id);
+        } else {
+            flags.putBoolean(id, value);
+        }
+        if (flags.isEmpty()) {
+            tag.remove(TAG_FLAGS);
+            if (tag.isEmpty()) {
+                stack.setTag(null);
+            }
+        } else {
+            tag.put(TAG_FLAGS, flags);
+        }
     }
 
     // ---- held lens -------------------------------------------------------------------------------

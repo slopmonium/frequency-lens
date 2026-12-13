@@ -7,6 +7,7 @@ import net.blumonium.frequencylens.LensConfig;
 import net.blumonium.frequencylens.item.LensData;
 import net.blumonium.frequencylens.network.HighlightChannel;
 import net.blumonium.frequencylens.network.HighlightTarget;
+import net.blumonium.frequencylens.settings.LensSettings;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -37,7 +38,15 @@ public final class HighlightRenderer {
     /** Thickness of the box drawn for a cover; GregTech covers are thin plates on a block face. */
     private static final double COVER_DEPTH = 0.125D;
 
+    /** Tracer lines drawn in the last frame (for tests). */
+    private static int lastTracerCount;
+
     private HighlightRenderer() {
+    }
+
+    /** How many tracer lines the last frame drew. */
+    public static int lastTracerCount() {
+        return lastTracerCount;
     }
 
     @SubscribeEvent
@@ -45,6 +54,7 @@ public final class HighlightRenderer {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
             return;
         }
+        lastTracerCount = 0;
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || minecraft.player == null) {
             return;
@@ -60,6 +70,8 @@ public final class HighlightRenderer {
         double maxDistanceSq = maxDistance * maxDistance;
         float pulse = 0.75F + 0.25F * Mth.sin(Util.getMillis() / 180.0F);
         float fillAlpha = 0.20F * pulse;
+        IntFunction<float[]> frequencyColors = group -> FREQUENCY_COLOR;
+        IntFunction<float[]> searchColors = searchColors();
 
         PoseStack poseStack = event.getPoseStack();
         poseStack.pushPose();
@@ -69,17 +81,26 @@ public final class HighlightRenderer {
         if (LensConfig.FILL_BOXES.get()) {
             VertexConsumer fill = buffers.getBuffer(LensRenderTypes.FILL_THROUGH_WALLS);
             Matrix4f matrix = poseStack.last().pose();
-            addFills(fill, matrix, frequencyDrawers, camera, maxDistanceSq, group -> FREQUENCY_COLOR, 0.004D,
-                    fillAlpha);
-            addFills(fill, matrix, itemDrawers, camera, maxDistanceSq, searchColors(), 0.012D, fillAlpha);
+            addFills(fill, matrix, frequencyDrawers, camera, maxDistanceSq, frequencyColors, 0.004D, fillAlpha);
+            addFills(fill, matrix, itemDrawers, camera, maxDistanceSq, searchColors, 0.012D, fillAlpha);
             buffers.endBatch(LensRenderTypes.FILL_THROUGH_WALLS);
         }
 
         VertexConsumer lines = buffers.getBuffer(LensRenderTypes.OUTLINE_THROUGH_WALLS);
-        addOutlines(poseStack, lines, frequencyDrawers, camera, maxDistanceSq, group -> FREQUENCY_COLOR, 0.006D);
+        addOutlines(poseStack, lines, frequencyDrawers, camera, maxDistanceSq, frequencyColors, 0.006D);
         // Search matches are drawn slightly larger so both outlines stay visible on the same storage.
-        addOutlines(poseStack, lines, itemDrawers, camera, maxDistanceSq, searchColors(), 0.05D);
+        addOutlines(poseStack, lines, itemDrawers, camera, maxDistanceSq, searchColors, 0.05D);
         buffers.endBatch(LensRenderTypes.OUTLINE_THROUGH_WALLS);
+
+        if (LensSettings.TRACERS.isOnForHeldLens(minecraft.player)) {
+            Vec3 feet = minecraft.player.getPosition(event.getPartialTick());
+            VertexConsumer tracers = buffers.getBuffer(LensRenderTypes.TRACER_THROUGH_WALLS);
+            // Search lines last, so they show on top where a storage is in both channels.
+            lastTracerCount = addTracers(poseStack.last(), tracers, feet, frequencyDrawers, camera, maxDistanceSq,
+                    frequencyColors)
+                    + addTracers(poseStack.last(), tracers, feet, itemDrawers, camera, maxDistanceSq, searchColors);
+            buffers.endBatch(LensRenderTypes.TRACER_THROUGH_WALLS);
+        }
 
         poseStack.popPose();
     }
@@ -137,6 +158,26 @@ public final class HighlightRenderer {
                 LevelRenderer.renderLineBox(poseStack, lines, box(target).inflate(inflate), c[0], c[1], c[2], 1.0F);
             }
         }
+    }
+
+    /** One line from {@code from} to the centre of each target's box; returns how many were drawn. */
+    private static int addTracers(PoseStack.Pose pose, VertexConsumer lines, Vec3 from, List<HighlightTarget> targets,
+                                  Vec3 camera, double maxDistanceSq, IntFunction<float[]> colors) {
+        int count = 0;
+        for (HighlightTarget target : targets) {
+            if (target.pos().distToCenterSqr(camera) > maxDistanceSq) {
+                continue;
+            }
+            Vec3 to = box(target).getCenter();
+            Vec3 normal = to.subtract(from).normalize();
+            float[] c = colors.apply(target.group());
+            lines.vertex(pose.pose(), (float) from.x, (float) from.y, (float) from.z).color(c[0], c[1], c[2], 0.9F)
+                    .normal(pose.normal(), (float) normal.x, (float) normal.y, (float) normal.z).endVertex();
+            lines.vertex(pose.pose(), (float) to.x, (float) to.y, (float) to.z).color(c[0], c[1], c[2], 0.9F)
+                    .normal(pose.normal(), (float) normal.x, (float) normal.y, (float) normal.z).endVertex();
+            count++;
+        }
+        return count;
     }
 
     private static void addFills(VertexConsumer buffer, Matrix4f matrix, List<HighlightTarget> targets, Vec3 camera,
