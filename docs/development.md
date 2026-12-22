@@ -1,0 +1,80 @@
+# Development
+
+[Back to README](../README.md)
+
+- [Building](#building)
+- [Development dependencies](#development-dependencies)
+- [Releases](#releases)
+- [In-game tests and screenshots](#in-game-tests-and-screenshots)
+
+For how the code is organised, see [Architecture](architecture.md).
+
+## Building
+
+Requires JDK 17 or later.
+
+```bash
+./gradlew build
+```
+
+The jar is written to `build/libs/frequencylens-<version>.jar`.
+
+```bash
+./gradlew runClient
+```
+
+This starts a development client with Functional Storage, Titanium, EMI, GregTech (StarT fork) and
+Applied Energistics 2 (StarT fork, with GuideME, which AE2 requires).
+
+## Development dependencies
+
+GregTech and AE2 are compiled against and loaded in development runs. They are optional in `mods.toml`
+and never bundled. Both come from the StarT maven, `https://repo.expandium.net/snapshots`, with their
+versions pinned in `gradle.properties`.
+
+- **GregTech** (`gtceu_start_version`): the build also compiles against the LDLib, Registrate and
+  Configuration jars inside GregTech's jar (task `extractGtceuLibraries`).
+- **AE2** (`ae2_version`): the StarT fork is used because the StarT GregTech build calls AE2 API that
+  official AE2 doesn't have. The lens itself only uses AE2's part API, which official AE2 15.x has too.
+
+The GregTech version is a snapshot. If the StarT maven drops it, set `gtceu_start_version` to a newer one
+from that repository's `maven-metadata.xml`.
+
+## Releases
+
+`.github/workflows/build.yml` builds the jar on every push to `main`, on pull requests and on manual
+runs, and uploads it as a workflow artifact.
+
+To publish a release, push a version tag:
+
+```bash
+git tag v1.2.3
+```
+
+```bash
+git push origin v1.2.3
+```
+
+The workflow builds `frequencylens-1.2.3.jar`, using the tag's version instead of `mod_version` in
+`gradle.properties`, and creates a GitHub Release with the jar and generated release notes.
+
+## In-game tests and screenshots
+
+`src/screenshots` is a separate development-only mod that is never included in the release jar. It builds
+a demo world, drives the real client, logs PASS/FAIL checks and takes screenshots.
+
+```bash
+xvfb-run -s "-screen 0 1600x900x24 +extension GLX" ./gradlew runScreenshots
+```
+
+| Area | What is checked |
+|---|---|
+| Highlights | Offhand use, putting the lens away, colours per frequency and the colour key |
+| Searches | Items and fluids, normal drawers, and locked empty drawers |
+| Filter slot | Shift-click, clearing, the locked lens slot, bucket-set fluids, and EMI drag and drop of an item and a fluid |
+| Settings | Gear, back button, inventory key, Escape, storage-kind toggles and tracer lines |
+| GregTech | Linking to a cover; centre and edge cells of the face grid; a cell with no link leaves the lens and machine alone |
+| AE2 | Two tunnels on one cable bus link separately, buried tunnels are highlighted, and a tunnel without a frequency leaves the lens alone |
+| Activity arrows | Drawers filling, emptying, both and idle; two Ender Drawers on one frequency; a storage controller; and GregTech tanks sharing a fluid channel |
+
+The images in `docs/screenshots` are cropped from its output.
