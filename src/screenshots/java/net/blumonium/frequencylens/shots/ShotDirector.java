@@ -37,6 +37,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.level.material.Fluids;
+import net.blumonium.frequencylens.activity.ActivityTracker;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.inventory.CraftingMenu;
@@ -80,6 +81,22 @@ public final class ShotDirector {
     private BlockPos p2pA;
     /** Cable bus with an ME P2P tunnel that has no frequency yet (north face). */
     private BlockPos p2pUnset;
+    /** Activity scene: drawers fed by a hopper (in), emptied by one (out), both, and idle. */
+    private BlockPos actIn;
+    private BlockPos actOut;
+    private BlockPos actBoth;
+    private BlockPos actIdle;
+    /** Two Ender Drawers on one frequency; a hopper feeds the first. */
+    private BlockPos actEnderFed;
+    private BlockPos actEnderIdle;
+    /** A storage controller (fed by a hopper) linked to one Ender Drawer; another drawer on that frequency isn't linked. */
+    private BlockPos actController;
+    private BlockPos actLinked;
+    private BlockPos actUnlinked;
+    private String actEnderFrequency;
+    /** Two GregTech tanks on one Ender Fluid Link channel: the first pushes water in, the second pulls it out. */
+    private BlockPos actTankIn;
+    private BlockPos actTankOut;
 
     public ShotDirector() {
         if (!Boolean.getBoolean("frequencylens.shots")) {
@@ -475,6 +492,82 @@ public final class ShotDirector {
                 () -> actionBar().contains("no frequency yet"));
         check("...keeps the lens's frequency and opens nothing", 1000,
                 () -> "ae2_p2p:1A2B".equals(lensFrequency()) && mc.screen == null);
+        // --- activity arrows: up where things go in, down where they come out, per block ---
+        step("activity: build scene", 300, () -> mc.getSingleplayerServer().executeBlocking(() ->
+                buildActivity(mc.getSingleplayerServer().overworld())));
+        step("activity: stand by the scene", 300, () -> teleport(anchor.offset(2, 2, -19), 0.0F, 20.0F));
+        step("activity: open lens menu", 1500, () -> mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND));
+        step("activity: open settings", 800, () -> lensScreen().openSettings());
+        check("activity arrows start off", 1000, () -> !LensSettings.ACTIVITY.isOn(serverLens()));
+        step("activity: click switch", 300, () -> clickAt(settingsScreen().switchCenter(LensSettings.ACTIVITY)));
+        check("the switch turns activity arrows on, on the lens itself", 5000,
+                () -> LensSettings.ACTIVITY.isOn(serverLens())
+                        && LensSettings.ACTIVITY.isOn(mc.player.getInventory().getItem(0)));
+        step("activity: hover label", 300, () -> hover(new int[] {settingsScreen().switchCenter(LensSettings.ACTIVITY)[0]
+                - 110, settingsScreen().switchCenter(LensSettings.ACTIVITY)[1]}));
+        step("shot: settings activity tooltip", 300, () -> shot("30_settings_activity.png"));
+        step("activity: park mouse", 10, () -> setMouse(mc.mouseHandler, 0, 0));
+        step("shot: settings activity on", 300, () -> shot("30b_settings_activity_on.png"));
+        step("activity: close menu", 500, () -> mc.player.closeContainer());
+        step("activity: search for copper", 300, () -> mc.getSingleplayerServer().executeBlocking(() ->
+                net.blumonium.frequencylens.item.LensData.setFilter(serverLens(), LensFilter.item(Items.COPPER_INGOT))));
+        check("copper search finds the 4 drawers and 4 Ender Drawers", 15000,
+                () -> isItemFilter(Items.COPPER_INGOT) && visible(HighlightChannel.SEARCH) == 8);
+        check("a drawer a hopper fills shows the up arrow (in)", 10000,
+                () -> activity(actIn, null) == ActivityTracker.IN);
+        check("a drawer a hopper empties shows the down arrow (out)", 3000,
+                () -> activity(actOut, null) == ActivityTracker.OUT);
+        check("a drawer filled and emptied at once shows both", 3000,
+                () -> activity(actBoth, null) == (ActivityTracker.IN | ActivityTracker.OUT));
+        check("an idle drawer shows no arrow", 1000, () -> activity(actIdle, null) == 0);
+        check("Ender Drawers: only the one the hopper feeds shows in, not the other on its frequency", 3000,
+                () -> activity(actEnderFed, null) == ActivityTracker.IN && activity(actEnderIdle, null) == 0);
+        check("...and the hopper really fills the shared inventory through it", 3000, () -> {
+            int[] count = new int[1];
+            mc.getSingleplayerServer().executeBlocking(() -> {
+                if (mc.getSingleplayerServer().overworld().getBlockEntity(actEnderIdle) instanceof EnderDrawerTile tile) {
+                    count[0] = tile.getStorage().getStackInSlot(0).getCount();
+                }
+            });
+            return count[0] > 64;
+        });
+        check("through a storage controller, the linked Ender Drawer shows in, the unlinked one doesn't", 5000,
+                () -> activity(actLinked, null) == ActivityTracker.IN && activity(actUnlinked, null) == 0);
+        step("activity: stand back", 300, () -> teleport(anchor.offset(2, 7, -21), 0.0F, 30.0F));
+        check("one arrow per active storage is drawn (5)", 5000, () -> {
+            LOG.info("[shots] arrows drawn {}", HighlightRenderer.lastArrowCount());
+            return HighlightRenderer.lastArrowCount() == 5;
+        });
+        step("shot: activity arrows", 2000, () -> shot("31_activity_arrows.png"));
+        step("activity: remove the hopper feeding the first drawer", 300, () -> mc.getSingleplayerServer().executeBlocking(() ->
+                mc.getSingleplayerServer().overworld().setBlock(actIn.above(), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL)));
+        check("its arrow goes away a few seconds after things stop moving", 8000,
+                () -> activity(actIn, null) == 0 && activity(actOut, null) == ActivityTracker.OUT);
+        step("activity: link the lens to the tanks' channel and start the links", 300, () ->
+                mc.getSingleplayerServer().executeBlocking(() -> {
+                    net.blumonium.frequencylens.item.LensData.setFrequency(serverLens(), "gt_fluid:public:" + GtScene.GREEN);
+                    ServerLevel level = mc.getSingleplayerServer().overworld();
+                    GtScene.setLinkWorking(level, actTankIn, Direction.NORTH, true);
+                    GtScene.setLinkWorking(level, actTankOut, Direction.NORTH, true);
+                }));
+        check("the linked channel highlights its 2 Ender Fluid Links", 15000,
+                () -> visible(HighlightChannel.FREQUENCY) == 2);
+        step("activity: log tanks", 2000, () -> logTanks("linked"));
+        step("activity: log tanks again", 300, () -> logTanks("2s later"));
+        check("the link pushing water into the channel shows in, the one pulling it out shows out", 10000,
+                () -> {
+                    LOG.info("[shots] tank flags in {} out {}", activity(actTankIn, Direction.NORTH),
+                            activity(actTankOut, Direction.NORTH));
+                    return activity(actTankIn, Direction.NORTH) == ActivityTracker.IN
+                            && activity(actTankOut, Direction.NORTH) == ActivityTracker.OUT;
+                });
+        step("activity: stand by the tanks", 300, () -> teleport(actTankIn.offset(1, 0, -4), 0.0F, 15.0F));
+        step("shot: activity on GregTech links", 2500, () -> shot("32_activity_gregtech.png"));
+        step("activity: switch off", 300, () -> mc.getSingleplayerServer().executeBlocking(() ->
+                LensSettings.ACTIVITY.write(serverLens(), 0)));
+        check("switching the setting off removes the arrows", 5000,
+                () -> HighlightRenderer.lastArrowCount() == 0
+                        && net.blumonium.frequencylens.client.ActivityState.isEmpty());
         step("quit", 1500, mc::stop);
     }
 
@@ -807,6 +900,103 @@ public final class ShotDirector {
         if (level.getBlockEntity(ender) instanceof EnderDrawerTile tile) {
             tile.getStorage().insertItem(0, new ItemStack(Items.REDSTONE, 16), false);
         }
+    }
+
+    private int activity(BlockPos pos, Direction face) {
+        return net.blumonium.frequencylens.client.ActivityState.flags(pos, face);
+    }
+
+    /**
+     * The activity scene, north of the spawn, all holding copper: a drawer a hopper fills, one a hopper below
+     * empties, one with both, an idle one; two Ender Drawers on one frequency with a hopper on the first; and
+     * a storage controller, fed by a hopper, linked to one of two Ender Drawers on another frequency. Plus two
+     * GregTech tanks on one Ender Fluid Link channel, the first pushing water in, the second pulling it out.
+     */
+    private void buildActivity(ServerLevel level) {
+        int z = anchor.getZ() - 10;
+        int tankZ = z - 4;
+        // A flat, cleared patch so every block in the scene sits on the same floor.
+        for (int x = anchor.getX() - 8; x <= anchor.getX() + 13; x++) {
+            for (int zz = tankZ - 1; zz <= z + 1; zz++) {
+                level.setBlock(new BlockPos(x, anchor.getY() - 1, zz), Blocks.GRASS_BLOCK.defaultBlockState(),
+                        Block.UPDATE_ALL);
+                for (int up = 0; up <= 7; up++) {
+                    level.setBlock(new BlockPos(x, anchor.getY() + up, zz), Blocks.AIR.defaultBlockState(),
+                            Block.UPDATE_ALL);
+                }
+            }
+        }
+        actIn = activitySpot(-6, z, 0);
+        placeNormalDrawer(level, actIn, "oak_1", new ItemStack(Items.COPPER_INGOT, 64));
+        hopper(level, actIn.above());
+        actOut = activitySpot(-4, z, 1);
+        placeNormalDrawer(level, actOut, "oak_1", new ItemStack(Items.COPPER_INGOT, 64 * 30));
+        hopper(level, actOut.below()).clearContent();
+        actBoth = activitySpot(-2, z, 1);
+        placeNormalDrawer(level, actBoth, "oak_1", new ItemStack(Items.COPPER_INGOT, 64));
+        hopper(level, actBoth.above());
+        hopper(level, actBoth.below()).clearContent();
+        actIdle = activitySpot(0, z, 0);
+        placeNormalDrawer(level, actIdle, "oak_1", new ItemStack(Items.COPPER_INGOT, 64));
+
+        actEnderFrequency = UUID.randomUUID().toString();
+        actEnderFed = placeDrawer(level, activitySpot(2, z, 0), actEnderFrequency);
+        actEnderIdle = placeDrawer(level, activitySpot(4, z, 0), actEnderFrequency);
+        if (level.getBlockEntity(actEnderFed) instanceof EnderDrawerTile tile) {
+            tile.getStorage().insertItem(0, new ItemStack(Items.COPPER_INGOT, 64), false);
+        }
+        hopper(level, actEnderFed.above());
+
+        String linkedFrequency = UUID.randomUUID().toString();
+        actController = activitySpot(7, z, 0);
+        actLinked = placeDrawer(level, activitySpot(8, z, 0), linkedFrequency);
+        actUnlinked = placeDrawer(level, activitySpot(11, z, 0), linkedFrequency);
+        if (level.getBlockEntity(actLinked) instanceof EnderDrawerTile tile) {
+            tile.getStorage().insertItem(0, new ItemStack(Items.COPPER_INGOT, 64), false);
+        }
+        Block controller = ForgeRegistries.BLOCKS.getValue(FrequencyLens.id("functionalstorage", "storage_controller"));
+        level.setBlock(actController, facing(controller.defaultBlockState(), Direction.NORTH), Block.UPDATE_ALL);
+        if (level.getBlockEntity(actController) instanceof com.buuz135.functionalstorage.block.tile.StorageControllerTile<?> tile) {
+            tile.addConnectedDrawers(com.buuz135.functionalstorage.item.LinkingToolItem.ActionMode.ADD, actLinked);
+        }
+        hopper(level, actController.above());
+        LOG.info("[shots] activity scene in {} out {} both {} idle {} ender {}/{} controller {} linked {} unlinked {}",
+                actIn, actOut, actBoth, actIdle, actEnderFed, actEnderIdle, actController, actLinked, actUnlinked);
+
+        ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
+        GtScene.fillFluid(GtScene.GREEN, Fluids.WATER, 1000);
+        actTankIn = activitySpot(3, tankZ, 0);
+        actTankOut = activitySpot(5, tankZ, 0);
+        GtScene.tank(level, actTankIn);
+        GtScene.tank(level, actTankOut);
+        GtScene.fill(level, actTankIn, Fluids.WATER, 1_000_000);
+        GtScene.activeFluidLink(level, player, actTankIn, Direction.NORTH, GtScene.GREEN, true);
+        GtScene.activeFluidLink(level, player, actTankOut, Direction.NORTH, GtScene.GREEN, false);
+        LOG.info("[shots] activity tanks in {} out {}", actTankIn, actTankOut);
+    }
+
+    /** A spot on the activity floor, {@code dx} from the anchor on row {@code z}, {@code dy} above the floor. */
+    private BlockPos activitySpot(int dx, int z, int dy) {
+        return new BlockPos(anchor.getX() + dx, anchor.getY() + dy, z);
+    }
+
+    private void logTanks(String when) {
+        mc().getSingleplayerServer().executeBlocking(() -> GtScene.logActivityTanks(
+                mc().getSingleplayerServer().overworld(), when, actTankIn, actTankOut));
+    }
+
+    private static Minecraft mc() {
+        return Minecraft.getInstance();
+    }
+
+    /** A hopper (pointing down) holding 5 stacks of copper. */
+    private static net.minecraft.world.level.block.entity.HopperBlockEntity hopper(ServerLevel level, BlockPos pos) {
+        level.setBlock(pos, Blocks.HOPPER.defaultBlockState(), Block.UPDATE_ALL);
+        var hopper = (net.minecraft.world.level.block.entity.HopperBlockEntity) level.getBlockEntity(pos);
+        for (int slot = 0; slot < hopper.getContainerSize(); slot++) {
+            hopper.setItem(slot, new ItemStack(Items.COPPER_INGOT, 64));
+        }
+        return hopper;
     }
 
     private void emptiedDrawer(ServerLevel level, BlockPos pos, String blockId, boolean locked) {

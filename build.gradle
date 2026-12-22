@@ -69,6 +69,12 @@ legacyForge {
 
 }
 
+// Hooks into Functional Storage (and GregTech, when installed) that let the lens see where items move:
+// see net.blumonium.frequencylens.mixin. Every target is a mod class, so nothing needs remapping.
+mixin {
+    config 'frequencylens.mixins.json'
+}
+
 repositories {
     exclusiveContent {
         forRepository {
@@ -172,6 +178,7 @@ jar {
                 'Implementation-Title'    : project.name,
                 'Implementation-Version'  : project.jar.archiveVersion,
                 'Implementation-Vendor'   : mod_authors,
+                'MixinConfigs'            : 'frequencylens.mixins.json',
         ])
     }
 }

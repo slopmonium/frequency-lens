@@ -141,6 +141,21 @@ Hover a setting's name for what it does.
 
 *Tracer lines, seen from behind the player.*
 
+* **Activity arrows** (off by default): an arrow appears in the middle of each highlighted storage that
+  items or fluids are moving through, in its highlight colour. **↑** means things are going in, **↓** coming out,
+  and **↕** both. An arrow stays for 3 seconds after the last move. It works per block, even for Ender
+  Drawers that share one inventory: the arrow goes on the drawer the items actually went through,
+  whether a pipe or hopper used it, a player clicked it, its own upgrades moved them, or a **storage
+  controller** linked to it did. For GregTech Ender Item and Fluid Links, the arrow shows which way the
+  cover itself is moving things between its machine and the channel.
+
+<img src="docs/screenshots/activity.png" alt="Activity arrows inside highlighted drawers and GregTech tanks: up where things go in, down where they come out, both ways on a drawer with both" width="570">
+
+*Activity arrows during a copper search. Hoppers fill and empty the drawers (orange), one feeds an
+Ender Drawer (green), and one feeds a storage controller linked to an Ender Drawer (cyan). The second
+drawer on each Ender frequency gets no arrow. In front, in purple, are the lens's linked channel's
+GregTech tanks: one Ender Fluid Link pushes water into the channel, the other pulls it out.*
+
 <img src="docs/screenshots/tooltip.png" alt="Lens tooltip showing the linked frequency and the search filter" width="570">
 
 ## Recipe (shaped)
@@ -219,6 +234,18 @@ The mod must be installed on both the client and the server.
   implement `LensSetting` and add a `SettingRow` for it in `SettingRows`. Either way, add it to
   `LensSettings.ALL` and add its `gui.frequencylens.setting.<id>` and `.description` lang keys.
   Tracer lines are drawn by `HighlightRenderer` from the setting on the held lens.
+* **Activity arrows (`activity/ActivityTracker`, `mixin/`).** Only the storages a player's lens is
+  highlighting, with the setting on, are watched. A few small mixins report each real (not simulated)
+  move: on Functional Storage's drawer inventories (`BigInventoryHandler`, `CompactingInventoryHandler`),
+  and on GregTech's Ender Link covers' `transfer()` (the channel's total before and after). A normal
+  drawer has its own inventory, so a move belongs to it. Ender Drawers on a frequency share one
+  inventory, so a move is pinned to the drawer it went through. Pipes get each Ender Drawer's own view of
+  the shared inventory from its capability (`EnderDrawerActivityHandler`), and a storage controller's
+  list of linked drawers holds the same views (`ConnectedDrawers#rebuild`). A drawer's click and tick
+  handlers mark that drawer too. Every 10 ticks, each player is sent the watched storages with a move
+  in the last 3 seconds (`ActivityPacket`). All hooks target mod methods, so nothing needs remapping.
+  Every injection is optional, so a Functional Storage or GregTech update that moves a hooked method
+  only stops the arrows for it. The GregTech hooks only apply when GregTech is installed.
 * **EMI (`compat/emi`).** An `@EmiEntrypoint` plugin registers an `EmiDragDropHandler.SlotBased` for
   the phantom slot. A dropped item or fluid is sent to the server in `SetFilterPacket`. The server accepts it
   only for the lens menu the player actually has open. EMI is never required: the plugin is only
@@ -284,8 +311,11 @@ its storage-kind toggles, per-frequency search colours and the colour key, a buc
 linking to a GregTech cover, and the face grid (the centre and an edge cell link to the right covers; a
 cell with no link leaves the lens alone and doesn't open the machine). It also checks AE2 P2P tunnels:
 clicking each of two tunnels on one cable bus links that tunnel's own frequency, every tunnel on the
-frequency is highlighted (buried ones too), and a tunnel without a frequency leaves the lens alone. It
-is never included in the release jar. The screenshots in this README come from it (cropped, in
+frequency is highlighted (buried ones too), and a tunnel without a frequency leaves the lens alone.
+Activity arrows are checked with hoppers filling and emptying drawers (in, out, both, idle), two
+Ender Drawers on one frequency (only the fed one gets an arrow), a storage controller linked to one of
+two Ender Drawers on a frequency, and two GregTech tanks moving water through an Ender Fluid Link
+channel. It is never included in the release jar. The screenshots in this README come from it (cropped, in
 `docs/screenshots`).
 
 ```

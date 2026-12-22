@@ -5,6 +5,7 @@ import net.blumonium.frequencylens.LensConfig;
 import net.blumonium.frequencylens.item.LensData;
 import net.blumonium.frequencylens.network.HighlightChannel;
 import net.blumonium.frequencylens.network.HighlightPacket;
+import net.blumonium.frequencylens.network.HighlightTarget;
 import net.blumonium.frequencylens.network.LensNetwork;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
@@ -19,9 +20,11 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -45,6 +48,8 @@ public final class ScanManager {
         /** Key the client was last told about, so "searching" is only sent for a new key. */
         final EnumMap<HighlightChannel, String> sentKey = new EnumMap<>(HighlightChannel.class);
         final EnumMap<HighlightChannel, Long> nextRefresh = new EnumMap<>(HighlightChannel.class);
+        /** The last finished scan's targets, which the client is drawing while the lens is held. */
+        final EnumMap<HighlightChannel, List<HighlightTarget>> results = new EnumMap<>(HighlightChannel.class);
         /** Search whose result was last announced in the action bar. */
         @Nullable String announcedSearch;
 
@@ -52,6 +57,7 @@ public final class ScanManager {
             jobs.remove(channel);
             activeKey.remove(channel);
             nextRefresh.remove(channel);
+            results.remove(channel);
         }
     }
 
@@ -73,6 +79,20 @@ public final class ScanManager {
             LensNetwork.sendTo(player, HighlightPacket.clear(HighlightChannel.SEARCH));
         }
         // Otherwise the next server tick sees the held lens's new settings and starts the scan.
+    }
+
+    /**
+     * What the player's held lens highlights right now, in the player's dimension: the targets of both
+     * channels' last finished scans (a storage in both is listed twice).
+     */
+    public static List<HighlightTarget> highlighted(ServerPlayer player) {
+        PlayerState state = STATES.get(player.getUUID());
+        if (state == null || state.results.isEmpty()) {
+            return List.of();
+        }
+        List<HighlightTarget> targets = new ArrayList<>();
+        state.results.values().forEach(targets::addAll);
+        return targets;
     }
 
     // ---- events ----------------------------------------------------------------------------------
@@ -185,7 +205,9 @@ public final class ScanManager {
                 continue;
             }
             iterator.remove();
-            LensNetwork.sendTo(player, job.result());
+            HighlightPacket result = job.result();
+            state.results.put(job.channel(), result.targets());
+            LensNetwork.sendTo(player, result);
             state.nextRefresh.put(job.channel(), now + LensConfig.REFRESH_TICKS.get());
             if (job.channel() == HighlightChannel.SEARCH && !job.key().equals(state.announcedSearch)) {
                 state.announcedSearch = job.key();

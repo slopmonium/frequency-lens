@@ -32,6 +32,7 @@ final class GtScene {
     private static final Logger LOG = LogUtils.getLogger();
     static final String WHITE = "FFFFFFFF";
     static final String BLUE = "5555FFFF";
+    static final String GREEN = "55FF55FF";
 
     private GtScene() {
     }
@@ -65,6 +66,80 @@ final class GtScene {
 
     static void fluidLink(ServerLevel level, ServerPlayer player, BlockPos pos, Direction side, String channel) {
         cover(level, player, pos, side, GTCovers.ENDER_FLUID_LINK, GTItems.COVER_ENDER_FLUID_LINK.asStack(), channel);
+    }
+
+    /** An Ender Fluid Link, stopped until {@link #setLinkWorking}: {@code push} moves the tank's fluid into the channel, else out. */
+    static void activeFluidLink(ServerLevel level, ServerPlayer player, BlockPos pos, Direction side, String channel,
+                                boolean push) {
+        fluidLink(level, player, pos, side, channel);
+        BlockEntity blockEntity = level.getBlockEntity(pos);
+        ICoverable coverable = blockEntity == null ? null
+                : blockEntity.getCapability(GTCapability.CAPABILITY_COVERABLE).orElse(null);
+        if (coverable != null && coverable.getCoverAtSide(side) instanceof AbstractEnderLinkCover<?> link) {
+            link.setIo(push ? com.gregtechceu.gtceu.api.capability.recipe.IO.IN
+                    : com.gregtechceu.gtceu.api.capability.recipe.IO.OUT);
+        } else {
+            LOG.warn("[shots] no fluid link on {} {}", pos, side);
+        }
+        // A super tank's output side faces away from its front, which is where the link sits: let the
+        // link pulling from the channel fill the tank through it.
+        if (blockEntity instanceof com.gregtechceu.gtceu.api.machine.IMachineBlockEntity machine
+                && machine.getMetaMachine() instanceof com.gregtechceu.gtceu.common.machine.storage.QuantumTankMachine tank) {
+            tank.setAllowInputFromOutputSideFluids(true);
+        }
+    }
+
+    /** Starts (or stops) the Ender Link on a machine's face. */
+    static void setLinkWorking(ServerLevel level, BlockPos pos, Direction side, boolean working) {
+        BlockEntity blockEntity = level.getBlockEntity(pos);
+        ICoverable coverable = blockEntity == null ? null
+                : blockEntity.getCapability(GTCapability.CAPABILITY_COVERABLE).orElse(null);
+        if (coverable != null && coverable.getCoverAtSide(side) instanceof AbstractEnderLinkCover<?> link) {
+            link.setWorkingEnabled(working);
+        }
+    }
+
+    /** Fills a machine's tank. */
+    static void fill(ServerLevel level, BlockPos pos, Fluid fluid, int amount) {
+        BlockEntity blockEntity = level.getBlockEntity(pos);
+        int filled = blockEntity == null ? 0 : blockEntity.getCapability(
+                        net.minecraftforge.common.capabilities.ForgeCapabilities.FLUID_HANDLER)
+                .map(tank -> tank.fill(new FluidStack(fluid, amount),
+                        net.minecraftforge.fluids.capability.IFluidHandler.FluidAction.EXECUTE))
+                .orElse(0);
+        LOG.info("[shots] filled {} with {} mB", pos, filled);
+    }
+
+    /** Logs the tanks, their links and the green channel, to see what the Ender Fluid Links are doing. */
+    static void logActivityTanks(ServerLevel level, String when, BlockPos in, BlockPos out) {
+        int channel = VirtualEnderRegistry.getInstance().getOrCreateEntry(null, EntryTypes.ENDER_FLUID, "EFLink#" + GREEN)
+                .getFluidTank().getFluidAmount();
+        boolean hooked;
+        try {
+            com.gregtechceu.gtceu.common.cover.ender.EnderFluidLinkCover.class.getDeclaredField("frequencylens$before");
+            hooked = true;
+        } catch (NoSuchFieldException e) {
+            hooked = false;
+        }
+        LOG.info("[shots] tanks {}: hook applied {}, channel {} mB, in {} ({}), out {} ({})", when, hooked, channel,
+                tankAmount(level, in), linkState(level, in), tankAmount(level, out), linkState(level, out));
+    }
+
+    private static int tankAmount(ServerLevel level, BlockPos pos) {
+        BlockEntity blockEntity = level.getBlockEntity(pos);
+        return blockEntity == null ? -1 : blockEntity.getCapability(
+                        net.minecraftforge.common.capabilities.ForgeCapabilities.FLUID_HANDLER)
+                .map(tank -> tank.getFluidInTank(0).getAmount()).orElse(-1);
+    }
+
+    private static String linkState(ServerLevel level, BlockPos pos) {
+        BlockEntity blockEntity = level.getBlockEntity(pos);
+        ICoverable coverable = blockEntity == null ? null
+                : blockEntity.getCapability(GTCapability.CAPABILITY_COVERABLE).orElse(null);
+        if (coverable != null && coverable.getCoverAtSide(Direction.NORTH) instanceof AbstractEnderLinkCover<?> link) {
+            return link.getIo() + (link.isWorkingEnabled() ? " working" : " stopped");
+        }
+        return "no link";
     }
 
     static void fillItems(String channel, ItemStack stack) {

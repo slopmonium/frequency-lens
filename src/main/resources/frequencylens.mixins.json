@@ -1,0 +1,19 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "net.blumonium.frequencylens.mixin",
+  "plugin": "net.blumonium.frequencylens.mixin.FrequencyLensMixinPlugin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "fs.BigInventoryHandlerMixin",
+    "fs.CompactingInventoryHandlerMixin",
+    "fs.ConnectedDrawersMixin",
+    "fs.EnderDrawerTileMixin",
+    "fs.ItemControllableDrawerTileMixin",
+    "gtceu.EnderFluidLinkCoverMixin",
+    "gtceu.EnderItemLinkCoverMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

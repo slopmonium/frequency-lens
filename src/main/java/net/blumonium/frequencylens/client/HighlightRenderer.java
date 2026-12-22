@@ -4,15 +4,19 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.blumonium.frequencylens.FrequencyLens;
 import net.blumonium.frequencylens.LensConfig;
+import net.blumonium.frequencylens.activity.ActivityTracker;
 import net.blumonium.frequencylens.item.LensData;
 import net.blumonium.frequencylens.network.HighlightChannel;
 import net.blumonium.frequencylens.network.HighlightTarget;
 import net.blumonium.frequencylens.settings.LensSettings;
 import net.minecraft.Util;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.core.Direction;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -23,7 +27,9 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.joml.Matrix4f;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.IntFunction;
 
 /** Draws highlighted storages (whole blocks, or covers on a block face) on top of the world, ignoring depth. */
@@ -38,8 +44,14 @@ public final class HighlightRenderer {
     /** Thickness of the box drawn for a cover; GregTech covers are thin plates on a block face. */
     private static final double COVER_DEPTH = 0.125D;
 
+    private static final ResourceLocation ARROW_IN = FrequencyLens.id("textures/misc/activity_in.png");
+    private static final ResourceLocation ARROW_OUT = FrequencyLens.id("textures/misc/activity_out.png");
+    private static final ResourceLocation ARROW_BOTH = FrequencyLens.id("textures/misc/activity_both.png");
+
     /** Tracer lines drawn in the last frame (for tests). */
     private static int lastTracerCount;
+    /** Activity arrows drawn in the last frame (for tests). */
+    private static int lastArrowCount;
 
     private HighlightRenderer() {
     }
@@ -49,12 +61,18 @@ public final class HighlightRenderer {
         return lastTracerCount;
     }
 
+    /** How many activity arrows the last frame drew. */
+    public static int lastArrowCount() {
+        return lastArrowCount;
+    }
+
     @SubscribeEvent
     public static void onRenderLevel(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
             return;
         }
         lastTracerCount = 0;
+        lastArrowCount = 0;
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null || minecraft.player == null) {
             return;
@@ -102,7 +120,69 @@ public final class HighlightRenderer {
             buffers.endBatch(LensRenderTypes.TRACER_THROUGH_WALLS);
         }
 
+        if (!ActivityState.isEmpty() && LensSettings.ACTIVITY.isOnForHeldLens(minecraft.player)) {
+            lastArrowCount = addArrows(poseStack.last(), buffers, event.getCamera(), itemDrawers, searchColors,
+                    frequencyDrawers, frequencyColors, maxDistanceSq);
+            buffers.endBatch(LensRenderTypes.iconThroughWalls(ARROW_IN));
+            buffers.endBatch(LensRenderTypes.iconThroughWalls(ARROW_OUT));
+            buffers.endBatch(LensRenderTypes.iconThroughWalls(ARROW_BOTH));
+        }
+
         poseStack.popPose();
+    }
+
+    /**
+     * An arrow facing the camera in the middle of each highlighted storage with recent activity, in its highlight colour:
+     * up when things went in, down when they came out, both ways for both. A storage in both channels gets
+     * one arrow, in its search colour. Returns how many were drawn.
+     */
+    private static int addArrows(PoseStack.Pose pose, MultiBufferSource buffers, Camera camera,
+                                 List<HighlightTarget> searchTargets, IntFunction<float[]> searchColors,
+                                 List<HighlightTarget> frequencyTargets, IntFunction<float[]> frequencyColors,
+                                 double maxDistanceSq) {
+        Vec3 cameraPos = camera.getPosition();
+        Vec3 right = new Vec3(camera.getLeftVector()).scale(-1.0D);
+        Vec3 up = new Vec3(camera.getUpVector());
+        Set<HighlightTarget> drawn = new HashSet<>();
+        int count = 0;
+        for (int channel = 0; channel < 2; channel++) {
+            List<HighlightTarget> targets = channel == 0 ? searchTargets : frequencyTargets;
+            IntFunction<float[]> colors = channel == 0 ? searchColors : frequencyColors;
+            for (HighlightTarget target : targets) {
+                int flags = ActivityState.flags(target.pos(), target.face());
+                if (flags == 0 || target.pos().distToCenterSqr(cameraPos) > maxDistanceSq
+                        || !drawn.add(new HighlightTarget(target.pos(), target.face(), 0))) {
+                    continue;
+                }
+                ResourceLocation texture = flags == (ActivityTracker.IN | ActivityTracker.OUT) ? ARROW_BOTH
+                        : flags == ActivityTracker.IN ? ARROW_IN : ARROW_OUT;
+                // In the middle of the highlighted cube (or cover plate). It fills most of a block up close and
+                // grows with distance, so far-off arrows stay readable.
+                Vec3 center = box(target).getCenter();
+                double size = Mth.clamp(0.7D + Math.sqrt(center.distanceToSqr(cameraPos)) * 0.02D, 0.7D, 2.5D);
+                float[] c = colors.apply(target.group());
+                int argb = 0xFF000000 | (int) (c[0] * 255) << 16 | (int) (c[1] * 255) << 8 | (int) (c[2] * 255);
+                icon(pose.pose(), buffers.getBuffer(LensRenderTypes.iconThroughWalls(texture)), center,
+                        right.scale(size / 2.0D), up.scale(size / 2.0D), argb);
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static void icon(Matrix4f matrix, VertexConsumer buffer, Vec3 center, Vec3 r, Vec3 u, int argb) {
+        iconVertex(buffer, matrix, center.subtract(r).subtract(u), argb, 0, 1);
+        iconVertex(buffer, matrix, center.add(r).subtract(u), argb, 1, 1);
+        iconVertex(buffer, matrix, center.add(r).add(u), argb, 1, 0);
+        iconVertex(buffer, matrix, center.subtract(r).add(u), argb, 0, 0);
+    }
+
+    private static void iconVertex(VertexConsumer buffer, Matrix4f matrix, Vec3 point, int argb, float u, float v) {
+        buffer.vertex(matrix, (float) point.x, (float) point.y, (float) point.z)
+                .color(argb)
+                .uv(u, v)
+                .uv2(LightTexture.FULL_BRIGHT)
+                .endVertex();
     }
 
     /**
@@ -129,6 +209,7 @@ public final class HighlightRenderer {
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         HighlightState.clearAll();
+        ActivityState.clear();
     }
 
     /** Each search match's frequency colour, as {r, g, b}. */

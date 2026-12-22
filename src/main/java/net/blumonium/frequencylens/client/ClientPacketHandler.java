@@ -1,5 +1,6 @@
 package net.blumonium.frequencylens.client;
 
+import net.blumonium.frequencylens.network.ActivityPacket;
 import net.blumonium.frequencylens.network.HighlightPacket;
 import net.minecraft.client.Minecraft;
 
@@ -13,5 +14,9 @@ public final class ClientPacketHandler {
         if (minecraft.level != null) {
             HighlightState.apply(minecraft.level.dimension(), packet);
         }
+    }
+
+    public static void handleActivity(ActivityPacket packet) {
+        ActivityState.apply(packet);
     }
 }

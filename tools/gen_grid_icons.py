@@ -1,9 +1,12 @@
-"""Generates the grid icons the lens draws on GregTech faces that carry an Ender Item/Fluid Link.
+"""Generates the small icons the lens draws in the world.
 
 Usage: python3 tools/gen_grid_icons.py [output_dir]
 
-Each icon is a white 16x16 glyph with a dark outline. The game tints the white with the link's channel
-colour, and the dark outline keeps light channels (white, yellow) readable on pale machine casings.
+* Grid icons, drawn on GregTech faces that carry an Ender Item/Fluid Link.
+* Activity arrows, drawn above highlighted storage: up (items going in), down (out), both.
+
+Each icon is a white 16x16 glyph with a dark outline. The game tints the white (with the link's channel
+colour, or the highlight's colour), and the dark outline keeps light colours readable on pale backgrounds.
 """
 import os
 import sys
@@ -51,6 +54,46 @@ FLUID_LINK = [
     "                ",
 ]
 
+ARROW_IN = [
+    "                ",
+    "       ##       ",
+    "      ####      ",
+    "     ######     ",
+    "    ########    ",
+    "   ##########   ",
+    "  ############  ",
+    "     ######     ",
+    "     ######     ",
+    "     ######     ",
+    "     ######     ",
+    "     ######     ",
+    "     ######     ",
+    "     ######     ",
+    "     ######     ",
+    "                ",
+]
+
+ARROW_OUT = ARROW_IN[::-1]
+
+ARROW_BOTH = [
+    "                ",
+    "       ##       ",
+    "      ####      ",
+    "     ######     ",
+    "    ########    ",
+    "   ##########   ",
+    "     ######     ",
+    "     ######     ",
+    "     ######     ",
+    "     ######     ",
+    "   ##########   ",
+    "    ########    ",
+    "     ######     ",
+    "      ####      ",
+    "       ##       ",
+    "                ",
+]
+
 GLYPH = (255, 255, 255, 255)
 DARK = (28, 20, 40, 255)
 
@@ -71,3 +114,6 @@ def render(rows):
 os.makedirs(OUT, exist_ok=True)
 render(ITEM_LINK).save(os.path.join(OUT, "grid_item_link.png"))
 render(FLUID_LINK).save(os.path.join(OUT, "grid_fluid_link.png"))
+render(ARROW_IN).save(os.path.join(OUT, "activity_in.png"))
+render(ARROW_OUT).save(os.path.join(OUT, "activity_out.png"))
+render(ARROW_BOTH).save(os.path.join(OUT, "activity_both.png"))

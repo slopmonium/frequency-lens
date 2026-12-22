@@ -8,10 +8,13 @@ import java.util.List;
 public final class LensSettings {
     /** Draw a line from the player's feet to every highlighted storage. */
     public static final BooleanSetting TRACERS = new BooleanSetting("tracers", false);
+    /** Mark highlighted storages that items or fluids are moving into (up arrow), out of (down) or both. */
+    public static final BooleanSetting ACTIVITY = new BooleanSetting("activity", false);
 
     public static final List<LensSetting> ALL = List.of(
             SearchSourcesSetting.INSTANCE,
-            TRACERS);
+            TRACERS,
+            ACTIVITY);
 
     private LensSettings() {
     }

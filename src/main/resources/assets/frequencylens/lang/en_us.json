@@ -30,6 +30,8 @@
   "gui.frequencylens.setting.search_in.description": "Which kinds of storage item and fluid searches look in",
   "gui.frequencylens.setting.tracers": "Tracer lines",
   "gui.frequencylens.setting.tracers.description": "Draws a line from your feet to each highlighted block",
+  "gui.frequencylens.setting.activity": "Activity arrows",
+  "gui.frequencylens.setting.activity.description": "Marks highlighted storage that items or fluids are moving through: ↑ in, ↓ out, ↕ both",
   "gui.frequencylens.setting.on": "On",
   "gui.frequencylens.setting.off": "Off",
   "gui.frequencylens.source.items": "Holds items",
