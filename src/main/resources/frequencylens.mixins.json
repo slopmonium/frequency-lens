@@ -9,7 +9,6 @@
     "fs.CompactingInventoryHandlerMixin",
     "fs.ConnectedDrawersMixin",
     "fs.EnderDrawerTileMixin",
-    "fs.ItemControllableDrawerTileMixin",
     "gtceu.EnderFluidLinkCoverMixin",
     "gtceu.EnderItemLinkCoverMixin"
   ],

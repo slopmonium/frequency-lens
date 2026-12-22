@@ -102,15 +102,19 @@ public final class ActivityTracker {
         return enabled && Thread.currentThread() == serverThread;
     }
 
-    /** A drawer's code starts running: moves in its shared Ender inventory belong to it until {@link #exit}. */
+    /**
+     * An Ender Drawer's code starts running: moves in its shared inventory belong to it until {@link #exit}.
+     * Does nothing while no lens is watching. That can only change at the end of a server tick, when no
+     * drawer is running, so every enter that was recorded is matched by its exit.
+     */
     public static void enter(BlockEntity drawer) {
-        if (Thread.currentThread() == serverThread) {
+        if (active()) {
             context.push(drawer);
         }
     }
 
     public static void exit() {
-        if (Thread.currentThread() == serverThread && !context.isEmpty()) {
+        if (active() && !context.isEmpty()) {
             context.pop();
         }
     }

@@ -236,16 +236,18 @@ The mod must be installed on both the client and the server.
   Tracer lines are drawn by `HighlightRenderer` from the setting on the held lens.
 * **Activity arrows (`activity/ActivityTracker`, `mixin/`).** Only the storages a player's lens is
   highlighting, with the setting on, are watched. A few small mixins report each real (not simulated)
-  move: on Functional Storage's drawer inventories (`BigInventoryHandler`, `CompactingInventoryHandler`),
-  and on GregTech's Ender Link covers' `transfer()` (the channel's total before and after). A normal
-  drawer has its own inventory, so a move belongs to it. Ender Drawers on a frequency share one
-  inventory, so a move is pinned to the drawer it went through. Pipes get each Ender Drawer's own view of
-  the shared inventory from its capability (`EnderDrawerActivityHandler`), and a storage controller's
-  list of linked drawers holds the same views (`ConnectedDrawers#rebuild`). A drawer's click and tick
-  handlers mark that drawer too. Every 10 ticks, each player is sent the watched storages with a move
-  in the last 3 seconds (`ActivityPacket`). All hooks target mod methods, so nothing needs remapping.
-  Every injection is optional, so a Functional Storage or GregTech update that moves a hooked method
-  only stops the arrows for it. The GregTech hooks only apply when GregTech is installed.
+  move: on Functional Storage's drawer inventories (`BigInventoryHandler`,
+  `CompactingInventoryHandler`), and on GregTech's Ender Link covers' `transfer()` (the channel's total
+  before and after). A normal drawer has its own inventory, so a move belongs to it. Ender Drawers on a
+  frequency share one inventory, so a move is pinned to the drawer it went through. Pipes get each
+  Ender Drawer's own view of the shared inventory from its capability (`EnderDrawerActivityHandler`),
+  and a storage controller's list of linked drawers holds the same views (`ConnectedDrawers#rebuild`).
+  An Ender Drawer's click and tick handlers mark that drawer too. Normal drawers' ticks aren't hooked,
+  and while no lens is watching, the remaining hooks stop after one quick check. Every 10 ticks, each
+  player is sent the watched storages with a move in the last 3 seconds (`ActivityPacket`). All hooks
+  target mod methods, so nothing needs remapping. Every injection is optional, so a Functional Storage
+  or GregTech update that moves a hooked method only stops the arrows for it. The GregTech hooks only
+  apply when GregTech is installed.
 * **EMI (`compat/emi`).** An `@EmiEntrypoint` plugin registers an `EmiDragDropHandler.SlotBased` for
   the phantom slot. A dropped item or fluid is sent to the server in `SetFilterPacket`. The server accepts it
   only for the lens menu the player actually has open. EMI is never required: the plugin is only

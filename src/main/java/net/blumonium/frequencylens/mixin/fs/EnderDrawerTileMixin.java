@@ -1,10 +1,16 @@
 package net.blumonium.frequencylens.mixin.fs;
 
 import com.buuz135.functionalstorage.block.tile.EnderDrawerTile;
+import net.blumonium.frequencylens.activity.ActivityTracker;
 import net.blumonium.frequencylens.activity.EnderDrawerActivityHandler;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.common.util.LazyOptional;
@@ -13,12 +19,20 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Pipes and hoppers that use an Ender Drawer's item capability get that drawer's own view of the shared
- * inventory ({@link EnderDrawerActivityHandler}), so their moves are pinned to the drawer they went through.
- * The drawer's own code ({@code getStorage()}) still sees the shared inventory itself.
+ * Pins moves in an Ender Drawer's inventory, which its whole frequency shares, to the drawer they went through.
+ * <ul>
+ *     <li>Pipes and hoppers that use the drawer's item capability get that drawer's own view of the shared
+ *     inventory ({@link EnderDrawerActivityHandler}). The drawer's own code ({@code getStorage()}) still sees
+ *     the shared inventory itself.</li>
+ *     <li>While the drawer handles a player's click or runs its own tick (where its upgrades push and pull
+ *     items), moves belong to it.</li>
+ * </ul>
+ * Only Ender Drawers are hooked: the class overrides all of these methods, so normal drawers, which own their
+ * inventory and don't need this, tick without any extra work.
  */
 @Mixin(value = EnderDrawerTile.class, remap = false)
 public abstract class EnderDrawerTileMixin {
@@ -53,5 +67,42 @@ public abstract class EnderDrawerTileMixin {
             frequencylens$wrapped = wrapped;
         }
         cir.setReturnValue(frequencylens$wrapped);
+    }
+
+    @Inject(method = "onSlotActivated", at = @At("HEAD"))
+    private void frequencylens$useStart(Player player, InteractionHand hand, Direction face, double hitX, double hitY,
+                                        double hitZ, int slot, CallbackInfoReturnable<InteractionResult> cir) {
+        ActivityTracker.enter((BlockEntity) (Object) this);
+    }
+
+    @Inject(method = "onSlotActivated", at = @At("RETURN"))
+    private void frequencylens$useEnd(Player player, InteractionHand hand, Direction face, double hitX, double hitY,
+                                      double hitZ, int slot, CallbackInfoReturnable<InteractionResult> cir) {
+        ActivityTracker.exit();
+    }
+
+    @Inject(method = "onClicked", at = @At("HEAD"))
+    private void frequencylens$clickStart(Player player, int slot, CallbackInfo ci) {
+        ActivityTracker.enter((BlockEntity) (Object) this);
+    }
+
+    @Inject(method = "onClicked", at = @At("RETURN"))
+    private void frequencylens$clickEnd(Player player, int slot, CallbackInfo ci) {
+        ActivityTracker.exit();
+    }
+
+    // The real tick; the other serverTick methods are compiler bridges that call it.
+    @Inject(method = "serverTick(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lcom/buuz135/functionalstorage/block/tile/EnderDrawerTile;)V",
+            at = @At("HEAD"))
+    private void frequencylens$tickStart(Level level, BlockPos pos, BlockState state, EnderDrawerTile self,
+                                         CallbackInfo ci) {
+        ActivityTracker.enter((BlockEntity) (Object) this);
+    }
+
+    @Inject(method = "serverTick(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lcom/buuz135/functionalstorage/block/tile/EnderDrawerTile;)V",
+            at = @At("RETURN"))
+    private void frequencylens$tickEnd(Level level, BlockPos pos, BlockState state, EnderDrawerTile self,
+                                       CallbackInfo ci) {
+        ActivityTracker.exit();
     }
 }
