@@ -92,9 +92,9 @@ xvfb-run -s "-screen 0 1600x900x24 +extension GLX" ./gradlew runScreenshots
 Add `-Pshots=multiblock` to run only the Multiblock Lens part, `-Pshots=audit` for only its checks
 of single machines and hatches, or `-Pshots=bottleneck` for only its checks of running machines. Each uses its own directory, such as `run-screenshots-multiblock`.
 
-To finish sooner, the tests run in a flat world with the lowest graphics settings, and development runs load
-ModernFix, FerriteCore and Radium. `-Pplain` leaves those mods out. `-Pscenery` brings back hills and better
-graphics; use it to make new pictures for these pages.
+To finish sooner, the tests run in a flat world with the lowest graphics settings. `-Pscenery` brings back hills
+and better graphics; use it to make new pictures for these pages. Development runs also load ModernFix,
+FerriteCore and Radium, which many modpacks have; `-Pplain` leaves them out.
 
 | Area | What is checked |
 |---|---|

@@ -188,7 +188,7 @@ dependencies {
     modRuntimeOnly "maven.modrinth:guideme:${guideme_version}"
     // GregTech's LDLib2 crashes without Embeddium when it draws casings with connected textures.
     modRuntimeOnly "maven.modrinth:embeddium:${embeddium_version}"
-    // Only to start and tick development runs faster: ports of what modpacks use, Radium being Lithium for Forge.
+    // Many modpacks have these, so the tests run alongside them. Radium is Lithium for Forge.
     // -Pplain leaves them out.
     if (!project.hasProperty('plain')) {
         modRuntimeOnly "maven.modrinth:modernfix:${modernfix_version}"
