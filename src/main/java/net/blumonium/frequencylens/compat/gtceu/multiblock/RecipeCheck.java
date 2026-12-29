@@ -10,11 +10,8 @@ import com.gregtechceu.gtceu.api.capability.recipe.IO;
 import com.gregtechceu.gtceu.api.capability.recipe.ItemRecipeCapability;
 import com.gregtechceu.gtceu.api.capability.recipe.RecipeCapability;
 import com.gregtechceu.gtceu.api.machine.feature.IOverclockMachine;
-import com.gregtechceu.gtceu.api.machine.feature.multiblock.IMaintenanceMachine;
-import com.gregtechceu.gtceu.api.machine.feature.multiblock.IMufflerMachine;
 import com.gregtechceu.gtceu.api.machine.feature.multiblock.IMultiController;
 import com.gregtechceu.gtceu.api.machine.feature.multiblock.IMultiPart;
-import com.gregtechceu.gtceu.api.machine.feature.multiblock.IRotorHolderMachine;
 import com.gregtechceu.gtceu.api.machine.multiblock.CoilWorkableElectricMultiblockMachine;
 import com.gregtechceu.gtceu.api.machine.multiblock.WorkableMultiblockMachine;
 import com.gregtechceu.gtceu.api.machine.steam.SteamEnergyRecipeHandler;
@@ -28,9 +25,14 @@ import com.gregtechceu.gtceu.api.recipe.RecipeFailureReason;
 import com.gregtechceu.gtceu.api.recipe.RecipeHelper;
 import com.gregtechceu.gtceu.api.recipe.content.Content;
 import com.gregtechceu.gtceu.api.recipe.ingredient.EnergyStack;
+import com.gregtechceu.gtceu.common.cover.MachineControllerCover;
+import com.gregtechceu.gtceu.common.data.GTRecipeTypes;
 import com.gregtechceu.gtceu.common.machine.multiblock.electric.AssemblyLineMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.electric.CleanroomMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.electric.DistillationTowerMachine;
+import com.gregtechceu.gtceu.common.machine.multiblock.electric.research.OpticalComputationMachine;
+import com.gregtechceu.gtceu.common.machine.multiblock.electric.research.ResearchStationMachine;
+import com.gregtechceu.gtceu.common.machine.multiblock.steam.SteamParallelMultiblockMachine;
 import com.gregtechceu.gtceu.common.recipe.condition.ResearchCondition;
 import com.gregtechceu.gtceu.config.ConfigHolder;
 import net.blumonium.frequencylens.FrequencyLens;
@@ -47,7 +49,6 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.block.Block;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import org.jetbrains.annotations.Nullable;
@@ -81,22 +82,34 @@ final class RecipeCheck {
     // GregTech keeps the per-machine match test (such as the assembly line's ordering) protected.
     private final Method matchRecipe;
     private final Field cleanAmount;
+    private final OwnLogic ownLogic = new OwnLogic();
+    private final MachineRules rules = new MachineRules();
 
     RecipeCheck() throws ReflectiveOperationException {
         matchRecipe = RecipeLogic.class.getDeclaredMethod("matchRecipe", GTRecipe.class);
         matchRecipe.setAccessible(true);
-        cleanAmount = CleanroomMachine.class.getDeclaredField("cleanAmount");
-        cleanAmount.setAccessible(true);
+        cleanAmount = OwnLogic.field(CleanroomMachine.class, "cleanAmount");
     }
 
     MachineResult check(IMultiController controller, Component name) {
-        List<Problem> problems = machineProblems(controller);
+        List<Problem> problems = PartCheck.problems(controller);
         ItemStack icon = new ItemStack(controller.self().getBlockState().getBlock());
         if (controller instanceof CleanroomMachine room) {
             return cleanroom(room, icon, name, problems);
         }
-        if (!(controller instanceof WorkableMultiblockMachine machine) || machine.getRecipeTypes() == null
-                || machine.getRecipeTypes().length == 0) {
+        WorkableMultiblockMachine machine = controller instanceof WorkableMultiblockMachine workable ? workable : null;
+        RecipeLogic logic = machine == null ? null : machine.getRecipeLogic();
+        GTRecipe current = logic == null ? null : logic.getLastRecipe();
+        if (logic != null && logic.isWorking() && current != null) {
+            return running(machine, icon, name, current);
+        }
+        // A recipe that is under way is explained like any other, whatever the machine.
+        boolean started = current != null && (logic.isWaiting() || logic.getProgress() > 0);
+        OwnLogic.State own = started ? null : ownLogic.check(controller, name);
+        if (own != null) {
+            return ownLogic(machine, own, icon, name, problems);
+        }
+        if (machine == null || machine.getRecipeTypes() == null || machine.getRecipeTypes().length == 0) {
             return problems.isEmpty()
                     ? message("message.frequencylens.multiblock.no_recipes", ChatFormatting.GREEN, name)
                     : MachineResult.report(new MachineReport(icon, name,
@@ -104,19 +117,15 @@ final class RecipeCheck {
                     Component.empty()));
         }
 
-        RecipeLogic logic = machine.getRecipeLogic();
-        GTRecipe current = logic.getLastRecipe();
-        if (logic.isWorking() && current != null) {
-            return message("message.frequencylens.multiblock.running", ChatFormatting.GREEN, name,
-                    title(current), (int) (logic.getProgressPercent() * 100));
-        }
+        MachineRules.always(machine, problems);
         Problem dynamo = dynamoProblem(machine, current);
         if (dynamo != null) {
             problems.add(0, dynamo);
         }
         boolean off = logic.isSuspend() || !logic.isWorkingEnabled();
         if (off) {
-            problems.add(0, Problem.of(Component.translatable("frequencylens.machine.problem.off")));
+            // GregTech can be set to switch machines off that run out of power, and says so nowhere.
+            problems.add(0, Problem.of(PartCheck.text(started && stallsOnPowerFail(machine) ? "off_power" : "off")));
         }
 
         long start = System.nanoTime();
@@ -124,13 +133,15 @@ final class RecipeCheck {
         Component status;
         Component hint = Component.empty();
         List<RecipeMatch> recipes;
-        if (current != null && (logic.isWaiting() || logic.getProgress() > 0)) {
+        boolean known = !problems.isEmpty();
+        if (started) {
             // Its ingredients are used up already; something it needs every tick ran out.
             Component reason = logic.getWaitingReason();
             status = reason == null || reason.getString().isBlank()
                     ? Component.translatable("frequencylens.machine.status.paused")
                     : Component.translatable("frequencylens.machine.status.waiting", reason);
-            recipes = List.of(explain(machine, new Candidate(current, machine.getRecipeType(), hatches.all, 1), hatches, true, false));
+            recipes = List.of(explain(machine, new Candidate(current, machine.getRecipeType(), hatches.all, 1), hatches, true,
+                    false, known));
         } else {
             List<Candidate> candidates = search(machine, hatches);
             status = Component.translatable(off ? "frequencylens.machine.status.off"
@@ -140,7 +151,7 @@ final class RecipeCheck {
                         hatches.all, 0));
                 status = Component.translatable("frequencylens.machine.status.last_recipe");
             }
-            recipes = candidates.stream().map(candidate -> explain(machine, candidate, hatches, false, dynamo != null)).toList();
+            recipes = candidates.stream().map(candidate -> explain(machine, candidate, hatches, false, dynamo != null, known)).toList();
             if (recipes.isEmpty()) {
                 if (!off && !hatches.isEmpty()) {
                     status = Component.translatable("frequencylens.machine.status.no_match");
@@ -165,35 +176,38 @@ final class RecipeCheck {
 
     // ---- the machine itself ----------------------------------------------------------------------
 
-    private static final String[] MAINTENANCE_TOOLS =
-            {"wrench", "screwdriver", "soft_mallet", "hard_hammer", "wire_cutter", "crowbar"};
-
-    private static List<Problem> machineProblems(IMultiController controller) {
+    /** A machine that is running, and what will stop it soon. */
+    private static MachineResult running(WorkableMultiblockMachine machine, ItemStack icon, Component name, GTRecipe current) {
         List<Problem> problems = new ArrayList<>();
-        for (IMultiPart part : controller.getParts()) {
-            Icon icon = Icon.of(new ItemStack(part.self().getBlockState().getBlock()));
-            if (part instanceof IMaintenanceMachine maintenance && maintenance.hasMaintenanceProblems()
-                    && ConfigHolder.INSTANCE.machines.enableMaintenance) {
-                MutableComponent tools = Component.empty();
-                int missing = 0;
-                for (int i = 0; i < MAINTENANCE_TOOLS.length; i++) {
-                    if ((maintenance.getMaintenanceProblems() >> i & 1) == 0) {
-                        tools.append(missing++ == 0 ? "" : ", ")
-                                .append(Component.translatable("frequencylens.tool." + MAINTENANCE_TOOLS[i]));
-                    }
-                }
-                problems.add(new Problem(icon, Component.translatable("frequencylens.machine.problem.maintenance", tools)));
-            } else if (part instanceof IMufflerMachine muffler && !muffler.isFrontFaceFree()) {
-                problems.add(new Problem(icon, Component.translatable("frequencylens.machine.problem.muffler")));
-            } else if (part instanceof IRotorHolderMachine rotor) {
-                if (!rotor.hasRotor()) {
-                    problems.add(new Problem(icon, Component.translatable("frequencylens.machine.problem.no_rotor")));
-                } else if (!rotor.isFrontFaceFree()) {
-                    problems.add(new Problem(icon, Component.translatable("frequencylens.machine.problem.rotor_blocked")));
-                }
-            }
+        MachineRules.always(machine, problems);
+        int percent = (int) (machine.getRecipeLogic().getProgressPercent() * 100);
+        return problems.isEmpty()
+                ? message("message.frequencylens.multiblock.running", ChatFormatting.GREEN, name, title(current), percent)
+                : MachineResult.report(new MachineReport(icon, name,
+                Component.translatable("frequencylens.machine.status.running"), problems, List.of(), Component.empty()));
+    }
+
+    /** Machines that work without a recipe list. */
+    private MachineResult ownLogic(@Nullable WorkableMultiblockMachine machine, OwnLogic.State own, ItemStack icon,
+                                   Component name, List<Problem> problems) {
+        boolean off = !own.running() && machine != null && machine.getRecipeLogic().isSuspend();
+        if (off) {
+            problems.add(0, Problem.of(PartCheck.text("off")));
         }
-        return problems;
+        problems.addAll(own.problems());
+        if (own.running() && problems.isEmpty()) {
+            return MachineResult.message(own.message().copy().withStyle(ChatFormatting.GREEN));
+        }
+        List<RecipeMatch> recipes = own.recipe() == null || machine == null ? List.of()
+                : List.of(explain(machine, new Candidate(own.recipe(), machine.getRecipeType(), new Hatches.Group(), 1),
+                new Hatches(machine), false, false, !problems.isEmpty()));
+        return MachineResult.report(new MachineReport(icon, name, Component.translatable("frequencylens.machine.status."
+                + (off ? "off" : own.recipe() != null ? "about_to" : "problem")), problems, recipes, Component.empty()));
+    }
+
+    private static boolean stallsOnPowerFail(WorkableMultiblockMachine machine) {
+        return ConfigHolder.INSTANCE.machines.multiblocksStallOnPowerFail || machine.getCoverContainer().getCovers().stream()
+                .anyMatch(cover -> cover instanceof MachineControllerCover switcher && switcher.preventPowerFail());
     }
 
     /** A generator stops when its dynamo hatches can't take what it makes in a tick. */
@@ -207,6 +221,12 @@ final class RecipeCheck {
             // Between recipes, GregTech has scaled none up yet; this is what it scales them to.
             makes = machine instanceof IOverclockMachine overclock ? Math.max(1, overclock.getOverclockVoltage()) : 1;
         }
+        return dynamoProblem(machine, makes);
+    }
+
+    /** Null when the dynamo hatches have room for {@code makes} EU. */
+    @Nullable
+    static Problem dynamoProblem(WorkableMultiblockMachine machine, long makes) {
         long stored = 0;
         long capacity = 0;
         for (Object handler : machine.getCapabilitiesFlat(IO.OUT, EURecipeCapability.CAP)) {
@@ -218,14 +238,8 @@ final class RecipeCheck {
         if (capacity == 0 || capacity - stored >= Math.min(makes, capacity)) {
             return null;
         }
-        Icon icon = Icon.NONE;
-        for (IMultiPart part : machine.getParts()) {
-            Block block = part.self().getBlockState().getBlock();
-            if (PartNames.isDynamo(block)) {
-                icon = Icon.of(new ItemStack(block));
-                break;
-            }
-        }
+        Icon icon = machine.getParts().stream().filter(part -> PartNames.isDynamo(part.self().getBlockState().getBlock()))
+                .findFirst().map(PartCheck::icon).orElse(Icon.NONE);
         return new Problem(icon, Component.translatable("frequencylens.machine.problem.dynamo_full", number(stored),
                 number(capacity)));
     }
@@ -340,19 +354,24 @@ final class RecipeCheck {
     // ---- explaining one recipe -------------------------------------------------------------------
 
     private RecipeMatch explain(WorkableMultiblockMachine machine, Candidate candidate, Hatches hatches, boolean started,
-                                boolean dynamoFull) {
+                                boolean dynamoFull, boolean machineProblems) {
         GTRecipe recipe = candidate.recipe;
         List<Problem> problems = new ArrayList<>();
         if (candidate.type != machine.getRecipeType()) {
             problems.add(Problem.of(Component.translatable("frequencylens.machine.problem.mode", modeName(candidate.type))));
         }
+        int before = problems.size();
         List<Slot> inputs = inputs(candidate, hatches, started, problems);
+        if (machine instanceof AssemblyLineMachine line && !started && problems.size() == before) {
+            problems.addAll(MachineRules.misplaced(line, recipe));
+        }
         List<Slot> outputs = outputs(machine, recipe, started, problems);
         power(machine, recipe, problems);
         otherInputs(machine, recipe, started, problems);
         conditions(machine, recipe, problems);
+        rules.forRecipe(machine, recipe, problems);
         if (problems.isEmpty() && !started && !dynamoFull) { // GregTech's reason would only be the dynamo again
-            verdict(machine, recipe, problems);
+            verdict(machine, recipe, problems, machineProblems);
         }
         return new RecipeMatch(title(recipe), details(recipe), inputs, outputs, problems);
     }
@@ -407,7 +426,7 @@ final class RecipeCheck {
                     continue;
                 }
                 boolean fits;
-                if (started) {
+                if (started || machine instanceof ResearchStationMachine) { // it leaves the result in its object holder
                     fits = true;
                 } else if (fluid && machine instanceof DistillationTowerMachine tower) {
                     fits = towerFits(tower, recipe, made, i);
@@ -443,15 +462,26 @@ final class RecipeCheck {
 
     /** Distillation towers put each fluid in the hatch of its own layer. */
     private static boolean towerFits(DistillationTowerMachine tower, GTRecipe recipe, Need made, int index) {
-        List<IFluidHandler> hatches = tower.getFluidOutputs();
-        if (hatches == null || tower.canVoidRecipeOutputs(FluidRecipeCapability.CAP)) {
-            return true;
-        }
-        IFluidHandler hatch = recipe.getOutputContents(FluidRecipeCapability.CAP).size() == 1 && tower.getFirstValid() != null
-                && hatches.size() == 1 ? tower.getFirstValid() : index < hatches.size() ? hatches.get(index) : null;
         FluidStack fluid = made.icon().fluid().copy();
-        if (hatch == null || fluid.isEmpty()) {
-            return true; // GregTech drops what a short tower has no layer for
+        IFluidHandler hatch;
+        if (recipe.recipeType == GTRecipeTypes.DISTILLERY_RECIPES) {
+            // These make one fluid, which goes in the lowest hatch there is, whatever the voiding setting.
+            hatch = tower.getFirstValid();
+            if (hatch == null) {
+                return false;
+            }
+        } else {
+            List<IFluidHandler> hatches = tower.getFluidOutputs();
+            if (hatches == null || tower.canVoidRecipeOutputs(FluidRecipeCapability.CAP)) {
+                return true;
+            }
+            hatch = index < hatches.size() ? hatches.get(index) : null;
+            if (hatch == null) {
+                return true; // GregTech drops what a short tower has no layer for
+            }
+        }
+        if (fluid.isEmpty()) {
+            return true;
         }
         fluid.setAmount((int) made.amount());
         int filled = hatch instanceof NotifiableFluidTank tank
@@ -461,8 +491,12 @@ final class RecipeCheck {
     }
 
     private static boolean voltageTooLow(WorkableMultiblockMachine machine, GTRecipe recipe) {
-        return machine instanceof IOverclockMachine overclock && !recipe.getInputEUt().isEmpty()
-                && RecipeHelper.getRecipeEUtTier(recipe) > overclock.getMaxOverclockTier();
+        return !recipe.getInputEUt().isEmpty() && RecipeHelper.getRecipeEUtTier(recipe) > highestTier(machine);
+    }
+
+    private static int highestTier(WorkableMultiblockMachine machine) {
+        return machine instanceof IOverclockMachine overclock ? overclock.getMaxOverclockTier()
+                : machine instanceof SteamParallelMultiblockMachine ? MachineRules.STEAM_TIER : GTValues.MAX;
     }
 
     private static void power(WorkableMultiblockMachine machine, GTRecipe recipe, List<Problem> problems) {
@@ -479,9 +513,8 @@ final class RecipeCheck {
             return;
         }
         if (voltageTooLow(machine, recipe)) {
-            int tier = ((IOverclockMachine) machine).getMaxOverclockTier();
-            problems.add(Problem.of(Component.translatable("frequencylens.machine.problem.voltage",
-                    voltage(RecipeHelper.getRecipeEUtTier(recipe)), voltage(tier))));
+            problems.add(Problem.of(PartCheck.text(machine instanceof SteamParallelMultiblockMachine ? "voltage_steam" : "voltage",
+                    voltage(RecipeHelper.getRecipeEUtTier(recipe)), voltage(highestTier(machine)))));
             return; // the stored energy doesn't matter until this is fixed
         }
         List<Content> energy = recipe.getTickInputContents(EURecipeCapability.CAP);
@@ -526,11 +559,19 @@ final class RecipeCheck {
                         Collections.emptyMap(), tick, true);
                 if (!result.isSuccess()) {
                     problems.add(Problem.of(cap == CWURecipeCapability.CAP
-                            ? Component.translatable("frequencylens.machine.problem.computation")
+                            ? computation(machine, entry.getValue())
                             : Component.translatable("frequencylens.machine.problem.other_input", cap.getName())));
                 }
             }
         }
+    }
+
+    private static Component computation(WorkableMultiblockMachine machine, List<Content> contents) {
+        long needed = contents.stream().mapToLong(content -> CWURecipeCapability.CAP.of(content.content)).sum();
+        if (machine instanceof OpticalComputationMachine computed && computed.getComputationProvider() != null) {
+            return PartCheck.text("computation", number(needed), number(computed.getComputationProvider().getMaxCWUt()));
+        }
+        return PartCheck.text("computation", number(needed), number(0));
     }
 
     private static void conditions(WorkableMultiblockMachine machine, GTRecipe recipe, List<Problem> problems) {
@@ -573,7 +614,7 @@ final class RecipeCheck {
     }
 
     /** Nothing found so far: pass on GregTech's own reason, or say the recipe should start. */
-    private void verdict(WorkableMultiblockMachine machine, GTRecipe recipe, List<Problem> problems) {
+    private void verdict(WorkableMultiblockMachine machine, GTRecipe recipe, List<Problem> problems, boolean machineProblems) {
         RecipeLogic logic = machine.getRecipeLogic();
         ActionResult match;
         try {
@@ -583,19 +624,22 @@ final class RecipeCheck {
             match = ActionResult.SUCCESS;
         }
         if (!match.isSuccess()) {
-            if (machine instanceof AssemblyLineMachine && ConfigHolder.INSTANCE.machines.orderedAssemblyLineItems) {
-                problems.add(Problem.of(Component.translatable("frequencylens.machine.problem.order")));
-                return;
-            }
             Component reason = match.reasonComponent();
             problems.add(Problem.of(reason.getString().isBlank()
                     ? Component.translatable("frequencylens.machine.problem.unknown")
                     : Component.translatable("frequencylens.machine.problem.gregtech", reason)));
             return;
         }
+        Problem parallel = MachineRules.parallelMinimum(machine, recipe);
+        if (parallel != null) {
+            problems.add(parallel);
+            return;
+        }
         RecipeFailureReason reason = logic.getFailureReasonMap().get(recipe);
         if (reason != null && reason.component() != null && !isGeneric(reason.component())) {
-            problems.add(Problem.of(Component.translatable("frequencylens.machine.problem.gregtech", reason.component())));
+            problems.add(Problem.of(PartCheck.text("gregtech", reason.component())));
+        } else if (reason != null && !machineProblems) { // which would be the reason
+            problems.add(Problem.of(PartCheck.text(MachineRules.isPolluted(machine) ? "polluted" : "unknown")));
         }
     }
 

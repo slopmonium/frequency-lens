@@ -11,6 +11,7 @@ import com.gregtechceu.gtceu.api.pattern.error.PatternStringError;
 import com.gregtechceu.gtceu.api.pattern.error.SinglePredicateError;
 import com.gregtechceu.gtceu.api.pattern.predicates.SimplePredicate;
 import com.gregtechceu.gtceu.common.machine.multiblock.electric.CleanroomMachine;
+import com.gregtechceu.gtceu.common.machine.multiblock.primitive.CharcoalPileIgniterMachine;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.blumonium.frequencylens.multiblock.StructureReport;
@@ -85,19 +86,17 @@ final class StructureCheck {
                     List.of(Component.translatable("frequencylens.multiblock.note.no_pattern")));
         }
 
-        if (controller instanceof CleanroomMachine room) {
-            CleanroomPlan plan = cleanroom(room, level, pattern);
-            if (plan != null) {
-                Fit fit = new Fit(plan.layout(), level, center, room.getFrontFacing());
-                return new Walk(controller, pattern, level, name, center, fit, plan).report(viewer, null);
-            }
+        SizePlan plan = plan(controller, level, pattern);
+        if (plan != null) {
+            Fit measured = new Fit(plan.layout(), level, center, controller.self().getFrontFacing());
+            return new Walk(controller, pattern, level, name, center, measured, plan).report(viewer, null);
         }
 
         Direction front = controller.self().getFrontFacing();
         Direction up = controller.self().getUpwardsFacing();
         boolean flip = controller.self().allowFlip();
         Fit fit = null;
-        Direction turnTo = null;
+        Component turn = null;
         for (Direction facing : controller.hasFrontFacing() ? new Direction[] {front} : HORIZONTAL) {
             fit = better(fit, fit(pattern, level, center, facing, up, flip));
         }
@@ -111,17 +110,34 @@ final class StructureCheck {
             }
             if (turned != null && turned.wrong * 4 <= fit.wrong) {
                 fit = turned;
-                turnTo = turned.facing;
+                turn = Component.translatable("frequencylens.multiblock.reason.turn",
+                        Component.translatable("frequencylens.side." + turned.facing.getName()));
             }
         }
-        return new Walk(controller, pattern, level, name, center, fit, null).report(viewer, turnTo);
+        if (turn == null && controller.self().allowExtendedFacing() && fit.wrong >= MIN_WRONG_TO_SUGGEST_TURN) {
+            Fit rotated = null;
+            for (Direction other : HORIZONTAL) {
+                if (other != up) {
+                    rotated = better(rotated, fit(pattern, level, center, front, other, flip));
+                }
+            }
+            if (rotated.wrong * 4 <= fit.wrong) {
+                fit = rotated;
+                turn = Component.translatable("frequencylens.multiblock.reason.rotate");
+            }
+        }
+        return new Walk(controller, pattern, level, name, center, fit, null).report(viewer, turn);
     }
 
+    /** Null when the pattern itself says what size to build. */
     @Nullable
-    private CleanroomPlan cleanroom(CleanroomMachine room, ServerLevel level, BlockPattern pattern) {
+    private SizePlan plan(IMultiController controller, ServerLevel level, BlockPattern pattern) {
         try {
-            return CleanroomPlan.of(room, level, (TraceabilityPredicate[][][]) blockMatches.get(pattern),
-                    (int[]) centerOffset.get(pattern), pattern.aisleRepetitions);
+            TraceabilityPredicate[][][] cells = (TraceabilityPredicate[][][]) blockMatches.get(pattern);
+            int[] offset = (int[]) centerOffset.get(pattern);
+            return controller instanceof CleanroomMachine room
+                    ? CleanroomPlan.of(room, level, cells, offset, pattern.aisleRepetitions)
+                    : controller instanceof CharcoalPileIgniterMachine pile ? CharcoalPlan.of(pile, level, cells, offset) : null;
         } catch (ReflectiveOperationException e) {
             throw unreadable(e);
         }
@@ -364,7 +380,7 @@ final class StructureCheck {
         private final IMultiController controller;
         private final BlockPattern pattern;
         @Nullable
-        private final CleanroomPlan cleanroom;
+        private final SizePlan plan;
         private final ServerLevel level;
         private final Component name;
         private final BlockPos center;
@@ -380,20 +396,20 @@ final class StructureCheck {
         private final Map<TraceabilityPredicate, Object2IntOpenHashMap<Block>> used = new IdentityHashMap<>();
 
         Walk(IMultiController controller, BlockPattern pattern, ServerLevel level, Component name, BlockPos center,
-             Fit fit, @Nullable CleanroomPlan cleanroom) {
+             Fit fit, @Nullable SizePlan plan) {
             this.controller = controller;
             this.pattern = pattern;
-            this.cleanroom = cleanroom;
+            this.plan = plan;
             this.level = level;
             this.name = name;
             this.center = center;
             this.fit = fit;
         }
 
-        StructureReport report(BlockPos viewer, @Nullable Direction turnTo) {
+        StructureReport report(BlockPos viewer, @Nullable Component turn) {
             pass(null, null);
             settleClashes();
-            BlockPos falseFloor = cleanroom == null ? null : cleanroom.falseFloor();
+            BlockPos falseFloor = plan == null ? null : plan.falseFloor();
             if (falseFloor != null && mismatches.stream().noneMatch(m -> m.pos.equals(falseFloor))) {
                 mismatches.add(new Mismatch(falseFloor, null, Kind.RULE,
                         Component.translatable("frequencylens.multiblock.cleanroom.false_floor"), null));
@@ -405,10 +421,9 @@ final class StructureCheck {
             List<Fix> fixes = new ArrayList<>();
             mismatches.sort(Comparator.comparingDouble(m -> m.pos.distSqr(viewer)));
             int total = mismatches.size();
-            if (turnTo != null) {
+            if (turn != null) {
                 total++;
-                reasons.add(Component.translatable("frequencylens.multiblock.reason.turn",
-                        Component.translatable("frequencylens.side." + turnTo.getName())));
+                reasons.add(turn);
                 fixes.add(new Fix(center, Kind.RULE, -1, 0));
             }
             for (Mismatch mismatch : mismatches) {
@@ -433,7 +448,7 @@ final class StructureCheck {
                 fixes.add(new Fix(mismatch.pos, mismatch.kind, expect, reason));
             }
 
-            List<Component> notes = cleanroom == null ? new ArrayList<>() : cleanroom.notes();
+            List<Component> notes = plan == null ? new ArrayList<>() : new ArrayList<>(plan.notes());
             List<SimplePredicate> lacking = new ArrayList<>();
             for (Object2IntMap.Entry<SimplePredicate> entry : counts.object2IntEntrySet()) {
                 SimplePredicate predicate = entry.getKey();
@@ -480,7 +495,9 @@ final class StructureCheck {
         private BlockPos unexplained(List<Component> notes) {
             MultiblockState state = new MultiblockState(level, center);
             if (pattern.checkPatternAt(state, false)) {
-                notes.add(Component.translatable("frequencylens.multiblock.note.looks_complete"));
+                List<Component> broken = FormingRules.broken(controller, state);
+                notes.addAll(broken.isEmpty()
+                        ? List.of(Component.translatable("frequencylens.multiblock.note.looks_complete")) : broken);
                 return null;
             }
             if (state.error instanceof PatternStringError error) {

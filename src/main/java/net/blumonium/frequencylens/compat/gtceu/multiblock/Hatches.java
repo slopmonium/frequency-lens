@@ -15,9 +15,12 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** What a multiblock's input hatches hold, split up the way GregTech combines them for a recipe. */
 final class Hatches {
@@ -30,8 +33,10 @@ final class Hatches {
         List<RecipeHandlerList> shared = new ArrayList<>();
         Map<RecipeHandlerGroup, List<RecipeHandlerList>> coloured = new LinkedHashMap<>();
         List<RecipeHandlerList> distinct = new ArrayList<>();
+        // A pattern buffer lists its shared slots again with every pattern, so each handler counts once.
+        Set<Object> counted = Collections.newSetFromMap(new IdentityHashMap<>());
         for (RecipeHandlerList list : machine.getCapabilitiesForIO(IO.IN)) {
-            all.add(list);
+            all.add(list, counted);
             RecipeHandlerGroup group = list.getGroup();
             if (list.doesCapabilityBypassDistinct() || group == RecipeHandlerGroupDistinctness.BYPASS_DISTINCT) {
                 shared.add(list);
@@ -57,8 +62,9 @@ final class Hatches {
 
     private void addGroup(List<RecipeHandlerList> lists) {
         Group group = new Group();
-        lists.forEach(group::add);
-        if (!group.held.isEmpty()) {
+        Set<Object> counted = Collections.newSetFromMap(new IdentityHashMap<>());
+        lists.forEach(list -> group.add(list, counted));
+        if (!group.held.isEmpty() && groups.stream().noneMatch(group::holdsTheSame)) {
             groups.add(group);
         }
     }
@@ -78,14 +84,22 @@ final class Hatches {
             this.amount = amount;
             this.circuit = stack instanceof ItemStack item && IntCircuitBehaviour.isIntegratedCircuit(item);
         }
+
+        boolean isSame(Object other) {
+            return stack instanceof ItemStack a && other instanceof ItemStack b && ItemStack.isSameItemSameTags(a, b)
+                    || stack instanceof FluidStack c && other instanceof FluidStack d && c.isFluidEqual(d);
+        }
     }
 
     static final class Group {
         private final List<Held> held = new ArrayList<>();
 
-        private void add(RecipeHandlerList list) {
+        private void add(RecipeHandlerList list, Set<Object> counted) {
             for (RecipeCapability<?> cap : List.of(ItemRecipeCapability.CAP, FluidRecipeCapability.CAP)) {
                 for (IRecipeHandler<?> handler : list.getCapability(cap)) {
+                    if (!counted.add(handler)) {
+                        continue;
+                    }
                     for (Object content : handler.getContents()) {
                         if (content instanceof ItemStack stack && !stack.isEmpty()) {
                             add(stack, stack.getCount());
@@ -99,13 +113,25 @@ final class Hatches {
 
         private void add(Object stack, long amount) {
             for (Held entry : held) {
-                if (entry.stack instanceof ItemStack a && stack instanceof ItemStack b && ItemStack.isSameItemSameTags(a, b)
-                        || entry.stack instanceof FluidStack c && stack instanceof FluidStack d && c.isFluidEqual(d)) {
+                if (entry.isSame(stack)) {
                     entry.amount += amount;
                     return;
                 }
             }
             held.add(new Held(stack, amount));
+        }
+
+        /** Empty pattern slots all come down to the same shared contents. */
+        private boolean holdsTheSame(Group other) {
+            if (held.size() != other.held.size()) {
+                return false;
+            }
+            for (int i = 0; i < held.size(); i++) {
+                if (held.get(i).amount != other.held.get(i).amount || !held.get(i).isSame(other.held.get(i).stack)) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         /** The number of different things held, with circuits counting half (see {@link Need#weight()}). */

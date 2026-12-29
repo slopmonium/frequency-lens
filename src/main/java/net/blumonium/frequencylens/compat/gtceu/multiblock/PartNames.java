@@ -20,7 +20,8 @@ final class PartNames {
     private static final List<PartAbility> ABILITIES = abilities();
 
     private static final List<PartAbility> DYNAMOS = List.of(PartAbility.OUTPUT_ENERGY, PartAbility.OUTPUT_ENERGY_2A,
-            PartAbility.OUTPUT_ENERGY_4A, PartAbility.OUTPUT_ENERGY_16A, PartAbility.OUTPUT_LASER);
+            PartAbility.OUTPUT_ENERGY_4A, PartAbility.OUTPUT_ENERGY_16A, PartAbility.OUTPUT_LASER,
+            PartAbility.SUBSTATION_OUTPUT_ENERGY);
 
     private PartNames() {
     }

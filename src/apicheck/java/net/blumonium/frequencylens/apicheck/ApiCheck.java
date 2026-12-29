@@ -53,7 +53,11 @@ public final class ApiCheck {
             "com/gregtechceu/gtceu/common/cover/ender/EnderFluidLinkCover transfer(",
             "com/gregtechceu/gtceu/common/cover/ender/EnderItemLinkCover storage:",
             "com/gregtechceu/gtceu/common/cover/ender/EnderItemLinkCover transfer(",
-            "com/gregtechceu/gtceu/common/machine/multiblock/electric/CleanroomMachine cleanAmount:");
+            "com/gregtechceu/gtceu/common/machine/multiblock/electric/CleanroomMachine cleanAmount:",
+            "com/gregtechceu/gtceu/common/machine/multiblock/electric/FusionReactorMachine heat:",
+            "com/gregtechceu/gtceu/common/machine/multiblock/electric/LargeMinerMachine drillingFluidConsumePerTick:",
+            "com/gregtechceu/gtceu/common/machine/multiblock/electric/research/HPCAMachine temperature:",
+            "com/gregtechceu/gtceu/common/machine/multiblock/primitive/CharcoalPileIgniterMachine hasAir:");
 
     /** A class's parents, and its members as "name(descriptor)" or "name:descriptor" with their access flags. */
     private record Api(List<String> parents, Map<String, Integer> members) {

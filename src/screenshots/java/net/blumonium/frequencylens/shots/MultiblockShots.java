@@ -259,9 +259,21 @@ final class MultiblockShots {
                                 .filter(ingredient -> ingredient != net.minecraft.world.item.crafting.Ingredient.EMPTY)
                                 .allMatch(ingredient -> java.util.Arrays.stream(ingredient.getItems())
                                         .anyMatch(stack -> !stack.is(Items.BARRIER)))).isPresent());
-        generators.plan(this);
         cleanrooms.plan(this);
+        audit();
+    }
+
+    /** Only the checks of single machines and hatches. */
+    void planAudit() {
+        director.step("multiblock: build", 500, this::build);
+        director.step("multiblock: clear toasts", 6000, () -> Minecraft.getInstance().getToasts().clear());
+        audit();
+    }
+
+    private void audit() {
+        generators.plan(this);
         director.step("multiblock: sweep every multiblock", 500, () -> server(this::sweep));
+        new LiveShots(director).plan(this);
     }
 
     /** Clicks the machine once {@code change} has been made, and checks the report that opens. */
@@ -432,7 +444,7 @@ final class MultiblockShots {
     }
 
     /** By reflection: GregTech 1.7.1 and 1.7.2 return a class of the same name from different LDLib packages. */
-    private static BlockState[][][] states(MultiblockShapeInfo shape) {
+    static BlockState[][][] states(MultiblockShapeInfo shape) {
         try {
             Object[][][] infos = (Object[][][]) MultiblockShapeInfo.class.getMethod("getBlocks").invoke(shape);
             BlockState[][][] states = new BlockState[infos.length][][];
@@ -464,6 +476,7 @@ final class MultiblockShots {
         ServerPlayer player = level.getServer().getPlayerList().getPlayers().get(0);
         BlockPos corner = new BlockPos(base.getX(), 200, base.getZ());
         Random random = new Random(7);
+        AuditShots audit = new AuditShots();
         int machines = 0;
         int broken = 0;
         int skipped = 0;
@@ -541,6 +554,7 @@ final class MultiblockShots {
                     continue;
                 }
                 recipes = Math.max(recipes, recipeSweep(level, inspector, player, machine, at, id));
+                failures.addAll(audit.check(level, inspector, player, machine, blocks));
                 List<BlockPos> spots = new ArrayList<>(blocks.keySet());
                 spots.remove(at);
                 spots.sort(null);
@@ -574,6 +588,7 @@ final class MultiblockShots {
         LOG.info("[shots] sweep: {} multiblocks, {} broken variants, {} skipped, slowest check {} us for {}", machines, broken,
                 skipped, slowest, slowestName);
         LOG.info("[shots] sweep: slowest recipe search {} us", recipes);
+        audit.finish();
         director.verify("the lens agrees with GregTech on every multiblock, whole and broken (" + machines + " machines, "
                 + broken + " breaks)", failures.isEmpty() && machines > 20);
     }

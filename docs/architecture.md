@@ -169,6 +169,17 @@ further apart. The client draws the result with `HighlightRenderer`.
 how much they hold that it doesn't use. The best few are then explained one requirement at a time. Nothing
 is consumed: each test is a simulation, and recipe modifiers are never run because some of them use energy.
 
+**Rules of single machines.** Much of what stops a GregTech machine isn't in its pattern or its recipes, and
+GregTech often doesn't say so. These rules are repeated in classes of their own:
+
+| Class | What it knows |
+|---|---|
+| `PartCheck`, `MeParts` | What can be wrong with a hatch or bus itself. `MeParts` is only loaded with AE2 |
+| `MachineRules` | What a kind of machine needs on top of a recipe, such as lubricant or fusion start-up energy |
+| `OwnLogic` | Machines that don't use a recipe list: drills, power storage, computers, the pump and the charcoal pile |
+| `FormingRules` | What a machine checks after its pattern has matched |
+| `CleanroomPlan`, `CharcoalPlan` | The size of a structure that GregTech measures in the world |
+
 The slowest check in the in-game tests took about 5 ms for a structure and 35 ms for a recipe search,
 which only runs on a click.
 

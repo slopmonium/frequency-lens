@@ -23,7 +23,7 @@ import java.util.TreeSet;
  *
  * <p>Distances are counted from the controller, in the middle of the ceiling, to the walls and the floor.
  */
-final class CleanroomPlan {
+final class CleanroomPlan implements SizePlan {
     // GregTech's limits; its constants for them don't cover the largest size.
     private static final int MIN_DISTANCE = CleanroomMachine.MIN_RADIUS;
     private static final int MAX_DISTANCE = 7;
@@ -294,7 +294,8 @@ final class CleanroomPlan {
     }
 
     /** GregTech's pattern for the size found: rows run west to east, then north to south, then up. */
-    StructureCheck.Layout layout() {
+    @Override
+    public StructureCheck.Layout layout() {
         TraceabilityPredicate[][][] cells = new TraceabilityPredicate[3][length()][width()];
         for (int z = 0; z < length(); z++) {
             for (int x = 0; x < width(); x++) {
@@ -310,8 +311,8 @@ final class CleanroomPlan {
                 new BlockPos(0, 0, 1), new BlockPos(0, 1, 0));
     }
 
-    /** What is wrong with the size itself. */
-    List<Component> notes() {
+    @Override
+    public List<Component> notes() {
         List<Component> notes = new ArrayList<>();
         size(notes, width(), 2 * MIN_DISTANCE + 1, 2 * MAX_DISTANCE + 1, "width");
         size(notes, length(), 2 * MIN_DISTANCE + 1, 2 * MAX_DISTANCE + 1, "length");
@@ -337,8 +338,9 @@ final class CleanroomPlan {
     }
 
     /** A block inside the room, right below the controller, that makes GregTech measure the wrong height. */
+    @Override
     @Nullable
-    BlockPos falseFloor() {
+    public BlockPos falseFloor() {
         if (gregTechDepth == depth) {
             return null;
         }

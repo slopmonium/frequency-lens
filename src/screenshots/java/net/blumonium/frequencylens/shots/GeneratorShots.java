@@ -46,14 +46,14 @@ final class GeneratorShots {
         director.step("generator: build", 500, () -> MultiblockShots.server(level -> build(level, shots.base().offset(0, 40, 0))));
         director.step("generator: hold the lens", 300, () -> mc.player.getInventory().selected = 3);
         director.step("generator: go there", 1500, () -> director.teleport(controller.offset(-1, -1, -3), -15.0F, 10.0F));
-        report("a generator with a full dynamo hatch and no fuel", level -> {
+        report("a generator with a full dynamo hatch, no fuel and no lubricant", level -> {
             for (var part : machine(level).getParts()) {
                 if (part instanceof IMaintenanceMachine hatch) {
                     hatch.setMaintenanceProblems(IMaintenanceMachine.NO_PROBLEMS);
                 }
             }
             stored(level, Long.MAX_VALUE);
-        }, 1000, report -> report.problems().size() == 1 && dynamoFull(report));
+        }, 1000, report -> report.problems().size() == 2 && dynamoFull(report) && noLubricant(report));
         report("a fuelled generator that a full dynamo hatch keeps from starting", level -> fuel(level), 3000,
                 report -> report.problems().size() == 1 && dynamoFull(report) && report.recipes().size() == 1
                         && report.recipes().get(0).problems().isEmpty());
@@ -68,24 +68,29 @@ final class GeneratorShots {
         report("a generator whose dynamo hatch has room, but not for a whole tick", level -> stored(level, -100), 1500,
                 GeneratorShots::dynamoFull);
         director.step("generator: close the screen", 200, () -> mc.setScreen(null));
-        director.step("generator: take out the lubricant", 1500, () -> MultiblockShots.server(level -> {
-            stored(level, 0);
-            for (var part : machine(level).getParts()) {
-                if (part instanceof FluidHatchPartMachine hatch) {
-                    hatch.tank.drainInternal(Integer.MAX_VALUE, IFluidHandler.FluidAction.EXECUTE);
-                    hatch.tank.fillInternal(GTMaterials.Diesel.getFluid(8000), IFluidHandler.FluidAction.EXECUTE);
-                }
-            }
-        }));
-        director.step("generator: click", 3000, () -> MultiblockShots.click(controller));
-        director.step("generator: log it", 1000, () -> {
-            LOG.info("[shots] without lubricant: '{}'", director.actionBar());
-            if (mc.screen instanceof MachineReportScreen screen) {
-                MultiblockShots.log(screen.report());
-            }
-            mc.setScreen(null);
-        });
+        director.step("generator: let it run again", 2000, () -> MultiblockShots.server(level -> stored(level, 0)));
+        report("a running generator that is out of lubricant", level -> tanks(level, GTMaterials.Diesel.getFluid(8000),
+                        GTMaterials.Diesel.getFluid(8000)), 200,
+                report -> report.status().getString().startsWith("Running") && noLubricant(report));
+        report("a generator that stopped without lubricant", level -> stored(level, 0), 5000,
+                report -> report.status().getString().startsWith("Idle") && noLubricant(report)
+                        && MultiblockShots.first(report).isEmpty());
+        director.step("shot: no lubricant", 800, () -> director.shot("43_multiblock_no_lubricant.png"));
+        report("a generator with lubricant and a blocked intake", level -> {
+            tanks(level, GTMaterials.Lubricant.getFluid(8000), GTMaterials.Diesel.getFluid(8000));
+            level.setBlock(controller.offset(1, 1, -1), Blocks.STONE.defaultBlockState(), Block.UPDATE_ALL);
+        }, 5000, report -> !noLubricant(report) && MultiblockShots.has(report.problems(), "air intakes are blocked"));
+        director.step("generator: close the screen", 200, () -> mc.setScreen(null));
+        director.step("generator: clear the intake", 3000, () -> MultiblockShots.server(level ->
+                level.setBlock(controller.offset(1, 1, -1), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL)));
+        director.step("generator: click", 1000, () -> MultiblockShots.click(controller));
+        director.check("a generator with lubricant and clear intakes runs", 5000, () -> mc.screen == null
+                && director.actionBar().contains("is running"));
         director.step("generator: remove", 200, () -> MultiblockShots.server(this::clear));
+    }
+
+    private static boolean noLubricant(MachineReport report) {
+        return MultiblockShots.has(report.problems(), "No lubricant");
     }
 
     private static boolean dynamoFull(MachineReport report) {
@@ -156,6 +161,18 @@ final class GeneratorShots {
             if (part instanceof EnergyHatchPartMachine hatch) {
                 long capacity = hatch.energyContainer.getEnergyCapacity();
                 hatch.energyContainer.setEnergyStored(amount < 0 ? capacity + amount : Math.min(amount, capacity));
+            }
+        }
+    }
+
+    /** Empties the fluid hatches and puts these in. */
+    private void tanks(ServerLevel level, FluidStack first, FluidStack second) {
+        FluidStack next = first;
+        for (var part : machine(level).getParts()) {
+            if (part instanceof FluidHatchPartMachine hatch) {
+                hatch.tank.drainInternal(Integer.MAX_VALUE, IFluidHandler.FluidAction.EXECUTE);
+                hatch.tank.fillInternal(next, IFluidHandler.FluidAction.EXECUTE);
+                next = second;
             }
         }
     }

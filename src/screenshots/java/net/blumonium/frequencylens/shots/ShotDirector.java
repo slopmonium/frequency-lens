@@ -187,6 +187,12 @@ public final class ShotDirector {
             step("quit", 1500, mc::stop);
             return;
         }
+        if ("audit".equals(System.getProperty("frequencylens.shots"))) {
+            // -Pshots=audit: just what GregTech's machines and hatches need besides blocks and ingredients.
+            new MultiblockShots(this).planAudit();
+            step("quit", 1500, mc::stop);
+            return;
+        }
         step("aim at scene", 3000, () -> look(anchor, 0.0F, 22.0F));
         step("clear toasts", 25000, () -> mc.getToasts().clear());
         step("shot: before", 1500, () -> shot("01_before.png"));
