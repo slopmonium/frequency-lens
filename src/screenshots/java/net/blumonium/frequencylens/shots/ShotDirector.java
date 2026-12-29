@@ -99,7 +99,7 @@ public final class ShotDirector {
     private BlockPos actTankOut;
 
     public ShotDirector() {
-        if (!Boolean.getBoolean("frequencylens.shots")) {
+        if (System.getProperty("frequencylens.shots") == null) {
             return;
         }
         MinecraftForge.EVENT_BUS.addListener(this::onClientTick);
@@ -109,7 +109,7 @@ public final class ShotDirector {
     private record Step(String name, long minDelayMs, BooleanSupplier action) {
     }
 
-    private void step(String name, long minDelayMs, Runnable action) {
+    void step(String name, long minDelayMs, Runnable action) {
         steps.add(new Step(name, minDelayMs, () -> {
             action.run();
             return true;
@@ -124,7 +124,7 @@ public final class ShotDirector {
      * Waits until {@code condition} holds (or {@code timeoutMs} passes), then logs it as a check. Scans and
      * server round-trips take longer while the dev client is busy, so checks wait for the result.
      */
-    private void check(String name, long timeoutMs, BooleanSupplier condition) {
+    void check(String name, long timeoutMs, BooleanSupplier condition) {
         long[] start = {-1};
         steps.add(new Step("check: " + name, 0, () -> {
             long now = Util.getMillis();
@@ -181,6 +181,12 @@ public final class ShotDirector {
         waitUntil("joined world", 1000, () -> mc.level != null && mc.player != null && mc.screen == null
                 && mc.getSingleplayerServer() != null);
         step("build scene", 4000, this::buildScene);
+        if ("multiblock".equals(System.getProperty("frequencylens.shots"))) {
+            // -Pshots=multiblock: just the Multiblock Lens part, for a quicker run.
+            new MultiblockShots(this).plan();
+            step("quit", 1500, mc::stop);
+            return;
+        }
         step("aim at scene", 3000, () -> look(anchor, 0.0F, 22.0F));
         step("clear toasts", 25000, () -> mc.getToasts().clear());
         step("shot: before", 1500, () -> shot("01_before.png"));
@@ -568,7 +574,12 @@ public final class ShotDirector {
         check("switching the setting off removes the arrows", 5000,
                 () -> HighlightRenderer.lastArrowCount() == 0
                         && net.blumonium.frequencylens.client.ActivityState.isEmpty());
+        new MultiblockShots(this).plan();
         step("quit", 1500, mc::stop);
+    }
+
+    BlockPos anchor() {
+        return anchor;
     }
 
     private void createWorld() {
@@ -778,7 +789,7 @@ public final class ShotDirector {
         return new Vec3(pos.getX() + x, pos.getY() + y, pos.getZ());
     }
 
-    private void aimAt(Vec3 target) {
+    void aimAt(Vec3 target) {
         Minecraft mc = Minecraft.getInstance();
         Vec3 eye = mc.player.getEyePosition();
         Vec3 d = target.subtract(eye);
@@ -809,7 +820,7 @@ public final class ShotDirector {
         return net.blumonium.frequencylens.item.LensData.getFrequency(serverLens());
     }
 
-    private String actionBar() {
+    String actionBar() {
         try {
             java.lang.reflect.Field field = net.minecraft.client.gui.Gui.class.getDeclaredField("overlayMessageString");
             field.setAccessible(true);
@@ -836,14 +847,14 @@ public final class ShotDirector {
     }
 
     /** Moves the mouse to a GUI-space point. */
-    private void hover(int[] c) {
+    void hover(int[] c) {
         Minecraft mc = Minecraft.getInstance();
         double scale = mc.getWindow().getGuiScale();
         setMouse(mc.mouseHandler, c[0] * scale, c[1] * scale);
     }
 
     /** Moves the mouse to a GUI-space point and left-clicks there through the open screen's input handling. */
-    private void clickAt(int[] c) {
+    void clickAt(int[] c) {
         hover(c);
         Minecraft.getInstance().screen.mouseClicked(c[0], c[1], 0);
     }
@@ -863,7 +874,7 @@ public final class ShotDirector {
         return filter != null && filter.asFluid() == fluid;
     }
 
-    private BlockPos surface(ServerLevel level, int x, int z) {
+    BlockPos surface(ServerLevel level, int x, int z) {
         level.getChunk(x >> 4, z >> 4);
         return new BlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z);
     }
@@ -1058,7 +1069,7 @@ public final class ShotDirector {
         return pos;
     }
 
-    private static BlockState facing(BlockState state, Direction direction) {
+    static BlockState facing(BlockState state, Direction direction) {
         for (Property<?> property : state.getProperties()) {
             if (property instanceof DirectionProperty dir && dir.getPossibleValues().contains(direction)) {
                 state = state.setValue(dir, direction);
@@ -1067,7 +1078,7 @@ public final class ShotDirector {
         return state;
     }
 
-    private void teleport(BlockPos pos, float yaw, float pitch) {
+    void teleport(BlockPos pos, float yaw, float pitch) {
         Minecraft mc = Minecraft.getInstance();
         mc.getSingleplayerServer().executeBlocking(() -> {
             ServerPlayer player = mc.getSingleplayerServer().getPlayerList().getPlayers().get(0);
@@ -1148,7 +1159,7 @@ public final class ShotDirector {
         return net.blumonium.frequencylens.item.LensData.getFilter(serverLens());
     }
 
-    private void verify(String name, boolean ok) {
+    void verify(String name, boolean ok) {
         LOG.info("[shots] CHECK {}: {}", ok ? "PASS" : "FAIL", name);
     }
 
@@ -1215,7 +1226,7 @@ public final class ShotDirector {
         }
     }
 
-    private void shot(String name) {
+    void shot(String name) {
         Minecraft mc = Minecraft.getInstance();
         Screenshot.grab(mc.gameDirectory, name, mc.getMainRenderTarget(),
                 message -> LOG.info("[shots] {}", message.getString()));

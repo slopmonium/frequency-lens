@@ -1,7 +1,9 @@
 package net.blumonium.frequencylens;
 
 import net.blumonium.frequencylens.item.FrequencyLensItem;
+import net.blumonium.frequencylens.item.MultiblockLensItem;
 import net.blumonium.frequencylens.menu.LensMenu;
+import net.blumonium.frequencylens.multiblock.Multiblocks;
 import net.blumonium.frequencylens.network.LensNetwork;
 import net.blumonium.frequencylens.scan.Sources;
 import net.minecraft.resources.ResourceLocation;
@@ -26,7 +28,8 @@ import org.slf4j.LoggerFactory;
 /**
  * Frequency Lens: a small Functional Storage add-on that reveals every Ender Drawer sharing a frequency
  * with the one you right-click, and finds the nearby ender storage holding an item or fluid. With
- * GregTech CEu Modern (StarT fork) installed it also covers Ender Item and Ender Fluid Link covers.
+ * GregTech CEu Modern (StarT fork) installed it also covers Ender Item and Ender Fluid Link covers, and the
+ * Multiblock Lens finds out why a multiblock won't form or run.
  */
 @Mod(FrequencyLens.MOD_ID)
 public final class FrequencyLens {
@@ -37,6 +40,10 @@ public final class FrequencyLens {
 
     public static final RegistryObject<FrequencyLensItem> FREQUENCY_LENS = ITEMS.register("frequency_lens",
             () -> new FrequencyLensItem(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)));
+
+    /** Always registered, so registries match whether or not GregTech is installed; only useful with it. */
+    public static final RegistryObject<MultiblockLensItem> MULTIBLOCK_LENS = ITEMS.register("multiblock_lens",
+            () -> new MultiblockLensItem(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)));
 
     public static final DeferredRegister<MenuType<?>> MENUS = DeferredRegister.create(ForgeRegistries.MENU_TYPES, MOD_ID);
 
@@ -79,6 +86,9 @@ public final class FrequencyLens {
     private void addCreativeTabItems(BuildCreativeModeTabContentsEvent event) {
         if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
             event.accept(FREQUENCY_LENS);
+            if (Multiblocks.isAvailable()) {
+                event.accept(MULTIBLOCK_LENS);
+            }
         }
     }
 }

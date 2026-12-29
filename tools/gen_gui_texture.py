@@ -2,7 +2,8 @@
 
 Usage: python3 tools/gen_gui_texture.py [output_dir]
 
-Writes frequency_lens.png (the lens menu) and frequency_lens_settings.png (the settings screen).
+Writes frequency_lens.png (the lens menu), frequency_lens_settings.png (the settings screen) and
+multiblock_report.png (the Multiblock Lens report).
 
 The texture is 256x256; the panel occupies the top-left 176x114, and the source-toggle button sprites
 sit below it (see BUTTONS_V). The vanilla player-inventory
@@ -338,7 +339,7 @@ SW, SH = 176, 166                 # settings panel size
 HEADER_Y = 28                      # dotted divider under the settings title
 
 
-def settings_panel(out):
+def settings_panel(out, SW=SW, SH=SH, HEADER_Y=HEADER_Y):
     """The settings screen: a closed themed panel with a title header; rows are drawn at runtime."""
     img = Image.new("RGBA", (256, 256), CLEAR)
     px = img.load()
@@ -397,3 +398,4 @@ if __name__ == "__main__":
     base = sys.argv[1] if len(sys.argv) > 1 else "src/main/resources/assets/frequencylens/textures/gui"
     main(base + "/frequency_lens.png")
     settings_panel(base + "/frequency_lens_settings.png")
+    settings_panel(base + "/multiblock_report.png", 232, 220, 32)

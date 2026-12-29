@@ -1,6 +1,5 @@
 package net.blumonium.frequencylens.client;
 
-import com.mojang.blaze3d.systems.RenderSystem;
 import net.blumonium.frequencylens.FrequencyLens;
 import net.blumonium.frequencylens.client.settings.LensSettingsScreen;
 import net.blumonium.frequencylens.item.LensData;
@@ -15,16 +14,13 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.material.Fluid;
-import net.minecraftforge.client.extensions.common.IClientFluidTypeExtensions;
 import net.minecraftforge.fluids.FluidStack;
 import org.jetbrains.annotations.Nullable;
 
@@ -118,7 +114,7 @@ public class LensScreen extends AbstractContainerScreen<LensMenu> {
         LensFilter filter = menu.getFilter();
         Fluid fluid = filter == null ? null : filter.asFluid();
         if (fluid != null) {
-            renderFluid(graphics, fluid, leftPos + LensMenu.FILTER_X, topPos + LensMenu.FILTER_Y);
+            FluidIcons.draw(graphics, new FluidStack(fluid, 1000), leftPos + LensMenu.FILTER_X, topPos + LensMenu.FILTER_Y);
         }
 
         graphics.blit(PANEL, leftPos + GEAR_X, topPos + TRAY_Y, GEAR_U, BUTTONS_V, BUTTON_SIZE, BUTTON_SIZE);
@@ -140,22 +136,6 @@ public class LensScreen extends AbstractContainerScreen<LensMenu> {
         centered(graphics, linked, 77, DIM_COLOR);
 
         graphics.drawString(font, searchSummary(), 10, TRAY_Y + (BUTTON_SIZE - 8) / 2, DIM_COLOR, false);
-    }
-
-    /** Draws a fluid's still texture, tinted, as a 16x16 icon. */
-    private void renderFluid(GuiGraphics graphics, Fluid fluid, int x, int y) {
-        FluidStack stack = new FluidStack(fluid, 1000);
-        IClientFluidTypeExtensions extensions = IClientFluidTypeExtensions.of(fluid);
-        ResourceLocation still = extensions.getStillTexture(stack);
-        if (still == null) {
-            return;
-        }
-        TextureAtlasSprite sprite = minecraft.getTextureAtlas(InventoryMenu.BLOCK_ATLAS).apply(still);
-        int tint = extensions.getTintColor(stack);
-        RenderSystem.setShaderColor((tint >> 16 & 0xFF) / 255.0F, (tint >> 8 & 0xFF) / 255.0F,
-                (tint & 0xFF) / 255.0F, 1.0F);
-        graphics.blit(x, y, 0, 16, 16, sprite);
-        RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
     }
 
     private Component statusLine() {

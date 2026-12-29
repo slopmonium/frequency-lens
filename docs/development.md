@@ -37,6 +37,9 @@ versions pinned in `gradle.properties`.
 - **AE2** (`ae2_version`): the StarT fork is used because the StarT GregTech build calls AE2 API that
   official AE2 doesn't have. The lens itself only uses AE2's part API, which official AE2 15.x has too.
 
+- **Embeddium** (`embeddium_version`): only loaded in development runs. The LDLib2 snapshot inside GregTech
+  crashes without it when it draws casings with connected textures.
+
 The GregTech version is a snapshot. If the StarT maven drops it, set `gtceu_start_version` to a newer one
 from that repository's `maven-metadata.xml`.
 
@@ -67,6 +70,9 @@ a demo world, drives the real client, logs PASS/FAIL checks and takes screenshot
 xvfb-run -s "-screen 0 1600x900x24 +extension GLX" ./gradlew runScreenshots
 ```
 
+Add `-Pshots=multiblock` to run only the Multiblock Lens part. It uses its own directory,
+`run-screenshots-multiblock`.
+
 | Area | What is checked |
 |---|---|
 | Highlights | Offhand use, putting the lens away, colours per frequency and the colour key |
@@ -76,5 +82,6 @@ xvfb-run -s "-screen 0 1600x900x24 +extension GLX" ./gradlew runScreenshots
 | GregTech | Linking to a cover; centre and edge cells of the face grid; a cell with no link leaves the lens and machine alone |
 | AE2 | Two tunnels on one cable bus link separately, buried tunnels are highlighted, and a tunnel without a frequency leaves the lens alone |
 | Activity arrows | Drawers filling, emptying, both and idle; two Ender Drawers on one frequency; a storage controller; and GregTech tanks sharing a fluid channel |
+| Multiblock Lens | Wrong, missing and extra blocks; a missing hatch; the report for each kind of recipe problem; and every GregTech multiblock compared with GregTech's own check, whole and with random blocks broken |
 
 The images in `docs/screenshots` are cropped from its output.

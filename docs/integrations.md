@@ -41,6 +41,11 @@ cover on that face. If the face has no Ender Link, the action bar says so and th
 
 Ender Drawers don't use the grid. They have one frequency per block, so you can click any face.
 
+### Multiblock Lens
+
+With GregTech installed you can also craft the [Multiblock Lens](multiblock-lens.md), which finds problems
+with multiblock machines.
+
 ## Applied Energistics 2
 
 *Requires 15.x. The StarT fork of AE2 also works.*

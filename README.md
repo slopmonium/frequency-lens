@@ -2,7 +2,7 @@
 
 A [Functional Storage](https://modrinth.com/mod/functional-storage) add-on for Minecraft Forge 1.20.1.
 Hold the lens to see every Ender Drawer on a frequency, or every storage holding an item or fluid,
-outlined through walls.
+outlined through walls. A second lens finds what is wrong with GregTech multiblocks.
 
 [Download](https://github.com/slopmonium/frequency-lens/releases/latest) · [User guide](docs/user-guide.md) · [All documentation](#documentation)
 
@@ -17,6 +17,8 @@ outlined through walls.
   frequency.
 - **Tracer lines and activity arrows:** optionally draw lines to each match, and see what is moving in or
   out.
+- **Multiblock Lens:** with GregTech installed, outline the blocks that keep a multiblock from forming, or
+  see what a formed one is missing to run a recipe.
 - **Mod integrations:** GregTech Ender Links, Applied Energistics 2 P2P tunnels, and EMI drag and drop.
 
 ## Getting started
@@ -28,7 +30,8 @@ outlined through walls.
 | Hold the lens in either hand | Show the highlights |
 | Sneak + right-click the air | Unlink the lens |
 
-The [user guide](docs/user-guide.md) has the recipe and covers each feature in detail.
+The [user guide](docs/user-guide.md) has the recipe and covers each feature in detail. The Multiblock Lens
+is a separate item with [its own page](docs/multiblock-lens.md).
 
 ## Requirements
 
@@ -46,6 +49,7 @@ Install the mod on both the client and the server.
 ## Documentation
 
 - [User guide](docs/user-guide.md): recipe, linking, searching and the lens menu
+- [Multiblock Lens](docs/multiblock-lens.md): finding problems with GregTech multiblocks
 - [Settings](docs/settings.md): lens settings and config files
 - [Mod integrations](docs/integrations.md): GregTech, Applied Energistics 2 and EMI
 - [Development](docs/development.md): building, releasing and in-game tests

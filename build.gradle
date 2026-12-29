@@ -54,9 +54,11 @@ legacyForge {
         }
         screenshots {
             client()
-            gameDirectory = project.file('run-screenshots')
+            // -Pshots=multiblock runs only that part, in a directory of its own.
+            def part = project.findProperty('shots')
+            gameDirectory = project.file(part ? "run-screenshots-${part}" : 'run-screenshots')
             programArguments.addAll '--width', '1600', '--height', '900'
-            systemProperty 'frequencylens.shots', 'true'
+            systemProperty 'frequencylens.shots', part ?: 'all'
             loadedMods = [mods."${mod_id}", mods.frequencylens_shots]
         }
         configureEach {
@@ -136,6 +138,8 @@ dependencies {
     modCompileOnly("appeng:appliedenergistics2-forge:${ae2_version}") { transitive = false }
     modRuntimeOnly("appeng:appliedenergistics2-forge:${ae2_version}") { transitive = false }
     modRuntimeOnly "maven.modrinth:guideme:${guideme_version}"
+    // GregTech's LDLib2 crashes without Embeddium when it draws casings with connected textures.
+    modRuntimeOnly "maven.modrinth:embeddium:${embeddium_version}"
     def gtceuLibraries = fileTree(layout.buildDirectory.dir('gtceu-libraries')) { include '*.jar' }
             .builtBy(extractGtceuLibraries)
     compileOnly gtceuLibraries

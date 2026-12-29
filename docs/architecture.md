@@ -12,6 +12,7 @@ Paths are relative to `src/main/java/net/blumonium/frequencylens`.
 - [Settings](#settings)
 - [Activity arrows](#activity-arrows)
 - [GregTech face grid](#gregtech-face-grid)
+- [Multiblock Lens](#multiblock-lens)
 - [EMI](#emi)
 
 ## Lens data
@@ -145,6 +146,31 @@ its own tools, so the lens draws a copy in the same style.
 GregTech's `ICoverable.traceCoverSide` decides which face each cell picks. A click goes through the same
 call on the server, so the icons always match what a click links. The channel colour is the cover's
 client-synced `colorStr`.
+
+## Multiblock Lens
+
+*`multiblock/`, `compat/gtceu/multiblock/`, `client/multiblock/`*
+
+`MultiblockInspector` is the boundary: the item, packets and client code know only the reports it returns,
+and the GregTech implementation is loaded only when GregTech is.
+
+**Structures** (`StructureCheck`). GregTech stops at the first block that doesn't match, so the lens walks
+the pattern itself, using GregTech's own block tests:
+
+1. It lines the pattern up with the world both ways round, choosing the number of repeated layers that
+   leaves the fewest wrong blocks. If a different facing fits better, it suggests turning the controller.
+2. It tests every position, and collects the ones that fail.
+3. It checks the rules that cover several blocks, such as matching coils and hatch counts.
+
+`StructureWatcher` repeats this about once a second while the player holds the lens. Slow checks are spaced
+further apart. The client draws the result with `HighlightRenderer`.
+
+**Recipes** (`RecipeCheck`). Every recipe of the machine is scored by how much of it the hatches hold and
+how much they hold that it doesn't use. The best few are then explained one requirement at a time. Nothing
+is consumed: each test is a simulation, and recipe modifiers are never run because some of them use energy.
+
+The slowest check in the in-game tests took about 5 ms for a structure and 35 ms for a recipe search,
+which only runs on a click.
 
 ## EMI
 

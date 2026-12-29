@@ -10,7 +10,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 import java.util.Optional;
 
 public final class LensNetwork {
-    private static final String PROTOCOL = "5";
+    private static final String PROTOCOL = "6";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             FrequencyLens.id("main"),
@@ -47,6 +47,16 @@ public final class LensNetwork {
                 ActivityPacket::encode,
                 ActivityPacket::decode,
                 ActivityPacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(4, StructurePacket.class,
+                StructurePacket::encode,
+                StructurePacket::decode,
+                StructurePacket::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(5, MachineReportPacket.class,
+                MachineReportPacket::encode,
+                MachineReportPacket::decode,
+                MachineReportPacket::handle,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
 

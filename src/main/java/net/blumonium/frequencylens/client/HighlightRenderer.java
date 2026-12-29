@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.blumonium.frequencylens.FrequencyLens;
 import net.blumonium.frequencylens.LensConfig;
 import net.blumonium.frequencylens.activity.ActivityTracker;
+import net.blumonium.frequencylens.client.multiblock.StructureState;
 import net.blumonium.frequencylens.item.LensData;
 import net.blumonium.frequencylens.network.HighlightChannel;
 import net.blumonium.frequencylens.network.HighlightTarget;
@@ -32,7 +33,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.IntFunction;
 
-/** Draws highlighted storages (whole blocks, or covers on a block face) on top of the world, ignoring depth. */
+/**
+ * Draws highlighted storages (whole blocks, or covers on a block face) and the blocks to fix in a multiblock
+ * on top of the world, ignoring depth.
+ */
 @Mod.EventBusSubscriber(modid = FrequencyLens.MOD_ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class HighlightRenderer {
     /** Ender purple: storages on the lens's linked frequency. */
@@ -79,7 +83,8 @@ public final class HighlightRenderer {
         }
         List<HighlightTarget> frequencyDrawers = visibleTargets(HighlightChannel.FREQUENCY);
         List<HighlightTarget> itemDrawers = visibleTargets(HighlightChannel.SEARCH);
-        if (frequencyDrawers.isEmpty() && itemDrawers.isEmpty()) {
+        List<HighlightTarget> structure = StructureState.visibleTargets();
+        if (frequencyDrawers.isEmpty() && itemDrawers.isEmpty() && structure.isEmpty()) {
             return;
         }
 
@@ -90,6 +95,7 @@ public final class HighlightRenderer {
         float fillAlpha = 0.20F * pulse;
         IntFunction<float[]> frequencyColors = group -> FREQUENCY_COLOR;
         IntFunction<float[]> searchColors = searchColors();
+        IntFunction<float[]> structureColors = group -> rgb(StructureState.COLOURS[group]);
 
         PoseStack poseStack = event.getPoseStack();
         poseStack.pushPose();
@@ -101,6 +107,7 @@ public final class HighlightRenderer {
             Matrix4f matrix = poseStack.last().pose();
             addFills(fill, matrix, frequencyDrawers, camera, maxDistanceSq, frequencyColors, 0.004D, fillAlpha);
             addFills(fill, matrix, itemDrawers, camera, maxDistanceSq, searchColors, 0.012D, fillAlpha);
+            addFills(fill, matrix, structure, camera, maxDistanceSq, structureColors, 0.004D, fillAlpha);
             buffers.endBatch(LensRenderTypes.FILL_THROUGH_WALLS);
         }
 
@@ -108,6 +115,7 @@ public final class HighlightRenderer {
         addOutlines(poseStack, lines, frequencyDrawers, camera, maxDistanceSq, frequencyColors, 0.006D);
         // Search matches are drawn slightly larger so both outlines stay visible on the same storage.
         addOutlines(poseStack, lines, itemDrawers, camera, maxDistanceSq, searchColors, 0.05D);
+        addOutlines(poseStack, lines, structure, camera, maxDistanceSq, structureColors, 0.006D);
         buffers.endBatch(LensRenderTypes.OUTLINE_THROUGH_WALLS);
 
         if (LensSettings.TRACERS.isOnForHeldLens(minecraft.player)) {
@@ -210,6 +218,7 @@ public final class HighlightRenderer {
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         HighlightState.clearAll();
         ActivityState.clear();
+        StructureState.clear();
     }
 
     /** Each search match's frequency colour, as {r, g, b}. */
