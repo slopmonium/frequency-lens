@@ -157,7 +157,7 @@ abstract class RunningWatch implements Observation {
 
     static Component percent(double share) {
         // Not "100%" for something that falls just short of it.
-        long percent = share < 1 ? Math.min(99, Math.round(share * 100)) : 100;
+        long percent = share < 1 ? Math.min(99, (long) Math.rint(share * 100)) : 100;
         return Component.literal(percent + "%");
     }
 
