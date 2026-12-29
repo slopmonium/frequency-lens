@@ -10,7 +10,6 @@ import com.gregtechceu.gtceu.api.pattern.error.PatternError;
 import com.gregtechceu.gtceu.api.pattern.error.PatternStringError;
 import com.gregtechceu.gtceu.api.pattern.error.SinglePredicateError;
 import com.gregtechceu.gtceu.api.pattern.predicates.SimplePredicate;
-import com.lowdragmc.lowdraglib2.utils.data.BlockInfo;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.blumonium.frequencylens.multiblock.StructureReport;
@@ -320,7 +319,7 @@ final class StructureCheck {
         private Object2IntOpenHashMap<SimplePredicate> shortLayers = new Object2IntOpenHashMap<>();
         private int unloaded;
 
-        private final Map<SimplePredicate, BlockInfo[]> candidates = new IdentityHashMap<>();
+        private final Map<SimplePredicate, List<Block>> candidates = new IdentityHashMap<>();
         /** What already fills each kind of cell, to suggest the coil or glass the player is using. */
         private final Map<TraceabilityPredicate, Object2IntOpenHashMap<Block>> used = new IdentityHashMap<>();
 
@@ -538,7 +537,7 @@ final class StructureCheck {
                 boolean layer = single.type >= 2;
                 return Component.translatable(layer ? "frequencylens.multiblock.reason.too_many_layer"
                                 : "frequencylens.multiblock.reason.too_many",
-                        layer ? single.predicate.maxLayerCount : single.predicate.maxCount, label(single.predicate, infos(single.predicate)));
+                        layer ? single.predicate.maxLayerCount : single.predicate.maxCount, label(PartNames.candidates(single.predicate)));
             }
             if (error instanceof PatternStringError) {
                 return error.getErrorInfo();
@@ -548,42 +547,21 @@ final class StructureCheck {
 
         // ---- naming what belongs somewhere -------------------------------------------------------
 
-        private BlockInfo[] candidates(SimplePredicate predicate) {
-            return candidates.computeIfAbsent(predicate, Walk::infos);
-        }
-
-        private static BlockInfo[] infos(SimplePredicate predicate) {
-            BlockInfo[] infos = predicate.candidates == null ? null : predicate.candidates.get();
-            if (infos == null) {
-                return new BlockInfo[0];
-            }
-            List<BlockInfo> solid = new ArrayList<>();
-            for (BlockInfo info : infos) {
-                if (info != null && info.getBlockState() != null && !info.getBlockState().isAir()) {
-                    solid.add(info);
-                }
-            }
-            return solid.toArray(new BlockInfo[0]);
+        private List<Block> candidates(SimplePredicate predicate) {
+            return candidates.computeIfAbsent(predicate, PartNames::candidates);
         }
 
         /** Whether a predicate is for a hatch, bus or other multiblock part rather than a building block. */
         private boolean isPart(SimplePredicate predicate) {
-            BlockInfo[] infos = candidates(predicate);
-            return infos.length > 0 && infos[0].getBlockState().getBlock()
-                    instanceof com.gregtechceu.gtceu.api.block.IMachineBlock;
+            return PartNames.isPart(candidates(predicate));
         }
 
         private Component label(SimplePredicate predicate) {
-            return label(predicate, candidates(predicate));
+            return label(candidates(predicate));
         }
 
-        /** Hatches come in a tier each, so they go by their kind; anything else by its first candidate. */
-        private static Component label(SimplePredicate predicate, BlockInfo[] infos) {
-            Component first = infos.length == 0 ? Component.translatable("frequencylens.multiblock.something")
-                    : infos[0].getBlockState().getBlock().getName();
-            return predicate.partAbility == null ? first
-                    : Component.translatableWithFallback("frequencylens.part." + predicate.partAbility.getName(),
-                    first.getString());
+        private static Component label(List<Block> candidates) {
+            return PartNames.label(candidates);
         }
 
         private Expected expected(TraceabilityPredicate cell) {
@@ -591,7 +569,7 @@ final class StructureCheck {
             SimplePredicate part = null;
             for (List<SimplePredicate> list : List.of(cell.common, cell.limited)) {
                 for (SimplePredicate predicate : list) {
-                    if (candidates(predicate).length == 0) {
+                    if (candidates(predicate).isEmpty()) {
                         continue;
                     }
                     if (isPart(predicate)) {
@@ -605,20 +583,19 @@ final class StructureCheck {
             if (shown == null) {
                 return new Expected(ItemStack.EMPTY, Component.translatable("frequencylens.multiblock.something"), false);
             }
-            BlockInfo[] infos = candidates(shown);
+            List<Block> blocks = candidates(shown);
             if (block == null) {
-                return new Expected(new ItemStack(infos[0].getBlockState().getBlock()), label(shown), false);
+                return new Expected(new ItemStack(blocks.get(0)), label(shown), false);
             }
             Block preferred = null;
             Object2IntOpenHashMap<Block> inUse = used.get(cell);
-            for (BlockInfo info : infos) {
-                Block candidate = info.getBlockState().getBlock();
+            for (Block candidate : blocks) {
                 if (inUse != null && inUse.getInt(candidate) > (preferred == null ? 0 : inUse.getInt(preferred))) {
                     preferred = candidate;
                 }
             }
-            Block shownBlock = preferred != null ? preferred : infos[0].getBlockState().getBlock();
-            Component label = preferred != null || infos.length == 1 ? shownBlock.getName()
+            Block shownBlock = preferred != null ? preferred : blocks.get(0);
+            Component label = preferred != null || blocks.size() == 1 ? shownBlock.getName()
                     : Component.translatable("frequencylens.multiblock.or_similar", shownBlock.getName());
             return new Expected(new ItemStack(shownBlock), label, part != null);
         }

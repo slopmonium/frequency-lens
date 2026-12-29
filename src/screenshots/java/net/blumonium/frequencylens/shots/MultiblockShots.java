@@ -18,7 +18,6 @@ import com.gregtechceu.gtceu.common.data.machines.GTMultiMachines;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.EnergyHatchPartMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.FluidHatchPartMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.ItemBusPartMachine;
-import com.lowdragmc.lowdraglib2.utils.data.BlockInfo;
 import com.mojang.logging.LogUtils;
 import net.blumonium.frequencylens.FrequencyLens;
 import net.blumonium.frequencylens.client.multiblock.MachineReportScreen;
@@ -422,6 +421,28 @@ final class MultiblockShots {
         }
     }
 
+    /** By reflection: GregTech 1.7.1 and 1.7.2 return a class of the same name from different LDLib packages. */
+    private static BlockState[][][] states(MultiblockShapeInfo shape) {
+        try {
+            Object[][][] infos = (Object[][][]) MultiblockShapeInfo.class.getMethod("getBlocks").invoke(shape);
+            BlockState[][][] states = new BlockState[infos.length][][];
+            for (int x = 0; x < infos.length; x++) {
+                states[x] = new BlockState[infos[x].length][];
+                for (int y = 0; y < infos[x].length; y++) {
+                    states[x][y] = new BlockState[infos[x][y].length];
+                    for (int z = 0; z < infos[x][y].length; z++) {
+                        Object info = infos[x][y][z];
+                        states[x][y][z] = info == null ? null
+                                : (BlockState) info.getClass().getMethod("getBlockState").invoke(info);
+                    }
+                }
+            }
+            return states;
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     // ---- every multiblock --------------------------------------------------------------------------
 
     /**
@@ -460,17 +481,17 @@ final class MultiblockShots {
             }
             Map<BlockPos, BlockState> blocks = new HashMap<>();
             BlockPos at = null;
-            BlockInfo[][][] shape = shapes.get(shapes.size() - 1).getBlocks();
+            BlockState[][][] shape = states(shapes.get(shapes.size() - 1));
             for (int x = 0; x < shape.length; x++) {
                 for (int y = 0; y < shape[x].length; y++) {
                     for (int z = 0; z < shape[x][y].length; z++) {
-                        BlockInfo info = shape[x][y][z];
-                        if (info == null || info.getBlockState().isAir()) {
+                        BlockState state = shape[x][y][z];
+                        if (state == null || state.isAir()) {
                             continue;
                         }
                         BlockPos pos = corner.offset(x, y, z);
-                        blocks.put(pos, info.getBlockState());
-                        if (info.getBlockState().is(definition.getBlock())) {
+                        blocks.put(pos, state);
+                        if (state.is(definition.getBlock())) {
                             at = pos;
                         }
                     }

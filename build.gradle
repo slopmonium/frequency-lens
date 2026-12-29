@@ -100,6 +100,19 @@ repositories {
             includeGroup 'appeng'
         }
     }
+    // A GregTech jar given with -Pgtceu_jar=<path>. Remapping only takes modules, not plain files.
+    if (project.hasProperty('gtceu_jar')) {
+        exclusiveContent {
+            forRepository {
+                ivy {
+                    url = file(project.property('gtceu_jar')).absoluteFile.parentFile.toURI()
+                    patternLayout { artifact '[revision].[ext]' }
+                    metadataSources { artifact() }
+                }
+            }
+            filter { includeGroup 'local' }
+        }
+    }
 }
 
 configurations {
@@ -131,7 +144,12 @@ dependencies {
     // when it is installed. Dev only: compiled against and loaded in dev runs, never bundled or required.
     // Its libraries (LDLib, Registrate, Configuration) ship inside its jar, so nothing transitive is needed.
     modCompileOnly("com.gregtechceu.gtceu:gtceu-st-${minecraft_version}:${gtceu_start_version}") { transitive = false }
-    modRuntimeOnly("com.gregtechceu.gtceu:gtceu-st-${minecraft_version}:${gtceu_start_version}") { transitive = false }
+    // -Pgtceu_jar=<path> runs the game with that GregTech jar instead. It doesn't change what is compiled against.
+    if (project.hasProperty('gtceu_jar')) {
+        modRuntimeOnly "local:gtceu:${file(project.property('gtceu_jar')).name - '.jar'}"
+    } else {
+        modRuntimeOnly("com.gregtechceu.gtceu:gtceu-st-${minecraft_version}:${gtceu_start_version}") { transitive = false }
+    }
     // ...but javac still needs those bundled libraries to see GregTech's class hierarchy (covers implement
     // LDLib interfaces). Compile against copies pulled out of GregTech's jar; at runtime Forge loads them
     // from inside it.
@@ -192,4 +210,38 @@ idea {
         downloadSources = true
         downloadJavadoc = true
     }
+}
+
+// The mod has to work with GregTech's latest release as well as with the snapshot it compiles against. This
+// checks that everything it uses from GregTech exists in both: see net.blumonium.frequencylens.apicheck.
+sourceSets {
+    apicheck
+}
+
+dependencies {
+    apicheckImplementation "org.ow2.asm:asm:${asm_version}"
+}
+
+def checkGregTechApi = tasks.register('checkGregTechApi', JavaExec) {
+    group = 'verification'
+    description = "Checks that everything the mod uses from GregTech exists in every supported version."
+    def modJar = tasks.named('reobfJar')
+    def listings = fileTree('gradle/gregtech-api') { include '*.txt.gz' }
+    inputs.files(modJar, listings, configurations.gtceuJar)
+    classpath = sourceSets.apicheck.runtimeClasspath
+    mainClass = 'net.blumonium.frequencylens.apicheck.ApiCheck'
+    argumentProviders.add({
+        ['check', modJar.get().outputs.files.singleFile.path, configurations.gtceuJar.singleFile.path] +
+                listings.files.sort()*.path
+    } as CommandLineArgumentProvider)
+}
+tasks.named('check') { dependsOn checkGregTechApi }
+
+// ./gradlew dumpGregTechApi -Pgtceu_jar=<path> -Papi_version=1.7.1c
+tasks.register('dumpGregTechApi', JavaExec) {
+    group = 'verification'
+    description = "Lists a GregTech jar's API in gradle/gregtech-api, for checkGregTechApi."
+    classpath = sourceSets.apicheck.runtimeClasspath
+    mainClass = 'net.blumonium.frequencylens.apicheck.ApiCheck'
+    args 'dump', project.findProperty('gtceu_jar') ?: '', "gradle/gregtech-api/${project.findProperty('api_version')}.txt.gz"
 }

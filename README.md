@@ -41,7 +41,7 @@ is a separate item with [its own page](docs/multiblock-lens.md).
 | [Functional Storage](https://modrinth.com/mod/functional-storage) | 1.2.x | Required |
 | [Titanium](https://modrinth.com/mod/titanium) | 1.20.1 | Required by Functional Storage |
 | [EMI](https://modrinth.com/mod/emi) | 1.1+ | Optional |
-| [GregTech CEu Modern, StarT fork](https://github.com/StarT-Dev-Team/GTM-StarT-Fork) | 1.7+ | Optional |
+| [GregTech CEu Modern, StarT fork](https://github.com/StarT-Dev-Team/GTM-StarT-Fork) | 1.7.1+ | Optional |
 | [Applied Energistics 2](https://modrinth.com/mod/ae2) | 15.x | Optional |
 
 Install the mod on both the client and the server.

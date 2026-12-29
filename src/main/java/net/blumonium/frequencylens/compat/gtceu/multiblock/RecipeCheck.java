@@ -28,7 +28,6 @@ import com.gregtechceu.gtceu.api.recipe.RecipeFailureReason;
 import com.gregtechceu.gtceu.api.recipe.RecipeHelper;
 import com.gregtechceu.gtceu.api.recipe.content.Content;
 import com.gregtechceu.gtceu.api.recipe.ingredient.EnergyStack;
-import com.gregtechceu.gtceu.common.data.GTRecipeModifiers;
 import com.gregtechceu.gtceu.common.machine.multiblock.electric.AssemblyLineMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.electric.DistillationTowerMachine;
 import com.gregtechceu.gtceu.common.recipe.condition.ResearchCondition;
@@ -390,7 +389,8 @@ final class RecipeCheck {
     private static void power(WorkableMultiblockMachine machine, GTRecipe recipe, List<Problem> problems) {
         if (machine instanceof CoilWorkableElectricMultiblockMachine coils && recipe.data.contains("ebf_temp")) {
             int needed = recipe.data.getInt("ebf_temp");
-            int reached = GTRecipeModifiers.ebfMachineTemp(coils.getCoilType(), coils.getTier());
+            // As in GTRecipeModifiers#ebfOverclock: every voltage tier above MV adds 100 K.
+            int reached = coils.getCoilType().getCoilTemperature() + 100 * Math.max(0, coils.getTier() - GTValues.MV);
             if (reached < needed) {
                 problems.add(Problem.of(Component.translatable("frequencylens.machine.problem.coils", needed, reached)));
             }
