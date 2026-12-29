@@ -83,7 +83,7 @@ final class MultiblockShots {
         director.step("multiblock: build", 500, this::build);
         director.step("multiblock: hold the lens", 500, () -> mc.player.getInventory().selected = 3);
         director.step("multiblock: stand in front", 3000, () -> standClose());
-        director.step("multiblock: clear toasts", 6000, () -> mc.getToasts().clear());
+        director.waitForWorld();
 
         // ---- structure ----
         director.step("multiblock: click the controller", 1500, () -> click(controller));
@@ -266,13 +266,13 @@ final class MultiblockShots {
     /** Only the checks of single machines and hatches. */
     void planAudit() {
         director.step("multiblock: build", 500, this::build);
-        director.step("multiblock: clear toasts", 6000, () -> Minecraft.getInstance().getToasts().clear());
+        director.waitForWorld();
         audit();
     }
 
     void planBottleneck() {
         director.step("multiblock: build", 500, this::build);
-        director.step("multiblock: clear toasts", 6000, () -> Minecraft.getInstance().getToasts().clear());
+        director.waitForWorld();
         new BottleneckShots(director).plan(this);
     }
 

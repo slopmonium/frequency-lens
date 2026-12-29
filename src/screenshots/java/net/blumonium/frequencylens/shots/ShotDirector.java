@@ -16,6 +16,8 @@ import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -33,8 +35,12 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.level.levelgen.FlatLevelSource;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.WorldDimensions;
 import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.flat.FlatLayerInfo;
+import net.minecraft.world.level.levelgen.flat.FlatLevelGeneratorSettings;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.level.material.Fluids;
 import net.blumonium.frequencylens.activity.ActivityTracker;
@@ -145,10 +151,18 @@ public final class ShotDirector {
         waitUntil("emi loaded", 0, dev.emi.emi.runtime.EmiReloadManager::isLoaded);
     }
 
+    /** The chunks around a place the player was just teleported to have to arrive and be drawn. */
+    void waitForWorld() {
+        waitUntil("world drawn", 1500, () -> Minecraft.getInstance().levelRenderer.hasRenderedAllChunks()
+                || Util.getMillis() - stepStarted > 15000);
+    }
+
     private void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END || steps.isEmpty()) {
             return;
         }
+        // Recipe unlocks and the like, which would cover part of a screenshot.
+        Minecraft.getInstance().getToasts().clear();
         long now = Util.getMillis();
         if (stepStarted < 0) {
             stepStarted = now;
@@ -200,12 +214,13 @@ public final class ShotDirector {
             return;
         }
         step("aim at scene", 3000, () -> look(anchor, 0.0F, 22.0F));
-        step("clear toasts", 25000, () -> mc.getToasts().clear());
-        step("shot: before", 1500, () -> shot("01_before.png"));
+        waitForWorld();
+        step("shot: before", 500, () -> shot("01_before.png"));
         step("link lens to drawer", 500, this::useLens);
         step("shot: linked", 1500, () -> shot("02_linked_holding_lens.png"));
         step("fly up", 1500, () -> teleport(anchor.offset(0, 22, -8), 0.0F, 48.0F));
-        step("shot: overview linked", 9000, () -> shot("03_overview_linked_frequency.png"));
+        waitForWorld();
+        step("shot: overview linked", 1500, () -> shot("03_overview_linked_frequency.png"));
         step("open lens menu", 500, () -> mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND));
         step("park mouse", 1500, () -> setMouse(mc.mouseHandler, 0, 0));
         step("shot: menu empty", 800, () -> shot("04_menu_empty.png"));
@@ -237,7 +252,8 @@ public final class ShotDirector {
             mc.player.getInventory().selected = 0;
             teleport(anchor, 0.0F, 18.0F);
         });
-        step("shot: ground both", 6000, () -> shot("10_ground_level_both.png"));
+        waitForWorld();
+        step("shot: ground both", 1500, () -> shot("10_ground_level_both.png"));
         step("open crafting", 500, this::openCraftingWithRecipe);
         step("park mouse 2", 2500, () -> setMouse(mc.mouseHandler, 0, 0));
         step("shot: recipe", 1500, () -> shot("11_crafting_recipe.png"));
@@ -262,16 +278,6 @@ public final class ShotDirector {
         step("verify search re-ran", 2500, () -> verify("item search active after shift-click",
                 net.blumonium.frequencylens.client.HighlightState.get(
                         net.blumonium.frequencylens.network.HighlightChannel.SEARCH).targets().size() == 9));
-        // --- EMI drag and drop: a real EMI drag of a gold ingot released over the phantom slot ---
-        waitForEmi();
-        step("emi: start drag", 1000, this::startEmiDrag);
-        step("shot: emi dragging", 1500, () -> shot("13_emi_dragging_onto_slot.png"));
-        step("emi: release", 10, this::releaseEmiDrag);
-        check("EMI drop sets the phantom slot (gold ingot)", 5000,
-                () -> isItemFilter(Items.GOLD_INGOT) && mc.player.getInventory().countItem(Items.GOLD_INGOT) == 0);
-        check("EMI-set filter searches (1 gold drawer)", 15000, () -> visible(HighlightChannel.SEARCH) == 1);
-        step("emi: park mouse", 10, () -> setMouse(mc.mouseHandler, 0, 0));
-        step("shot: emi result", 800, () -> shot("14_emi_drop_result.png"));
         // --- source selector: skip Ender Item Links, then search them again ---
         step("sources: diamonds again", 300, () -> mc.gameMode.handleInventoryMouseClick(
                 mc.player.containerMenu.containerId, 1, 0, net.minecraft.world.inventory.ClickType.QUICK_MOVE, mc.player));
@@ -349,12 +355,14 @@ public final class ShotDirector {
             LOG.info("[shots] tracers drawn {} expected {}", HighlightRenderer.lastTracerCount(), expected);
             return expected > 9 && HighlightRenderer.lastTracerCount() == expected;
         });
-        step("shot: tracers third person", 3000, () -> shot("24_tracers_third_person.png"));
+        waitForWorld();
+        step("shot: tracers third person", 1500, () -> shot("24_tracers_third_person.png"));
         step("tracers: first person overview", 300, () -> {
             mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
             teleport(anchor.offset(0, 22, -8), 0.0F, 48.0F);
         });
-        step("shot: tracers overview", 6000, () -> shot("25_tracers_overview.png"));
+        waitForWorld();
+        step("shot: tracers overview", 1500, () -> shot("25_tracers_overview.png"));
         step("tracers: stow lens", 300, () -> mc.player.getInventory().selected = 1);
         check("no tracer lines while the lens is put away", 3000, () -> HighlightRenderer.lastTracerCount() == 0);
         step("tracers: back to ground", 300, () -> {
@@ -390,15 +398,6 @@ public final class ShotDirector {
         step("fluid: search fluid links again", 300, () -> settingsScreen().toggleSource(SourceType.ENDER_FLUID_LINK));
         step("fluid: escape back", 300, () -> settingsScreen().keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0));
         check("re-enabling Ender Fluid Links finds lava again (2)", 15000, () -> visible(HighlightChannel.SEARCH) == 2);
-        waitForEmi();
-        // --- EMI fluid drag: water from EMI onto the slot ---
-        step("emi fluid: start drag", 500, () -> startEmiDrag(dev.emi.emi.api.stack.EmiStack.of(Fluids.WATER)));
-        step("emi fluid: release", 500, this::releaseEmiDrag);
-        step("emi fluid: park mouse", 10, () -> setMouse(mc.mouseHandler, 0, 0));
-        check("EMI fluid drop sets a water filter", 5000, () -> isFluidFilter(Fluids.WATER));
-        check("water search finds the blue Ender Fluid Link (1)", 15000, () -> isFluidFilter(Fluids.WATER)
-                && visible(HighlightChannel.SEARCH) == 1);
-        step("shot: emi fluid result", 300, () -> shot("18_emi_fluid_drop.png"));
         // --- link the lens to a GregTech Ender Item Link cover ---
         step("gt: close menu", 300, () -> mc.player.closeContainer());
         step("gt: stand by hull", 1000, () -> teleport(anchor, 0.0F, 18.0F));
@@ -412,7 +411,8 @@ public final class ShotDirector {
                         .stream().allMatch(t -> t.face() != null));
         step("shot: gt ground", 500, () -> shot("19_gt_links_ground.png"));
         step("gt: fly up", 300, () -> teleport(anchor.offset(0, 22, -8), 0.0F, 48.0F));
-        step("shot: gt overview", 6000, () -> shot("20_gt_links_overview.png"));
+        waitForWorld();
+        step("shot: gt overview", 1500, () -> shot("20_gt_links_overview.png"));
         // --- GregTech face grid: the clicked grid cell picks the face, as with a wrench ---
         step("grid: stand north of tank", 300, () -> teleport(hullB.north(2), 0.0F, 30.0F));
         step("grid: aim at face centre", 1500, () -> aimAt(faceCell(hullB, 0.64, 0.38)));
@@ -453,7 +453,8 @@ public final class ShotDirector {
         check("the result message counts only real frequencies (3 places on 1 frequency)", 5000,
                 () -> actionBar().contains("found in 3 places on 1 frequency"));
         step("drawers: stand back", 300, () -> teleport(anchor.offset(-4, 18, 0), 0.0F, 62.0F));
-        step("shot: drawers search", 4000, () -> shot("28_normal_drawers_search.png"));
+        waitForWorld();
+        step("shot: drawers search", 1500, () -> shot("28_normal_drawers_search.png"));
         step("drawers: open lens menu", 800, () -> mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND));
         step("drawers: hover status line", 800, this::hoverStatus);
         check("the colour key lists the drawers as one line", 3000, () -> {
@@ -502,7 +503,8 @@ public final class ShotDirector {
                 net.blumonium.frequencylens.scan.Frequencies.describe(lensFrequency()).getString()));
         step("shot: p2p linked", 1500, () -> shot("26_ae2_p2p_linked.png"));
         step("p2p: fly up", 300, () -> teleport(anchor.offset(0, 18, -6), 0.0F, 50.0F));
-        step("shot: p2p overview", 5000, () -> shot("27_ae2_p2p_overview.png"));
+        waitForWorld();
+        step("shot: p2p overview", 1500, () -> shot("27_ae2_p2p_overview.png"));
         step("p2p: back down", 300, () -> teleport(p2pUnset.north(2), 0.0F, 30.0F));
         step("p2p: clear action bar", 300, () -> mc.gui.setOverlayMessage(Component.empty(), false));
         step("p2p: click the unset tunnel", 300, () -> clickFace(p2pUnset, 0.5, 0.5));
@@ -587,6 +589,34 @@ public final class ShotDirector {
                 () -> HighlightRenderer.lastArrowCount() == 0
                         && net.blumonium.frequencylens.client.ActivityState.isEmpty());
         new MultiblockShots(this).plan();
+        // Last, because EMI takes minutes to read some versions of GregTech and can do so during all of the above.
+        waitForEmi();
+        step("emi: back to the scene", 300, () -> {
+            mc.setScreen(null);
+            mc.player.getInventory().selected = 0;
+            teleport(anchor, 0.0F, 18.0F);
+        });
+        step("emi: open the lens menu", 2000, () -> mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND));
+        // --- EMI drag and drop: a real EMI drag of a gold ingot released over the phantom slot ---
+        step("emi: start drag", 1000, this::startEmiDrag);
+        step("shot: emi dragging", 1500, () -> shot("13_emi_dragging_onto_slot.png"));
+        step("emi: release", 10, this::releaseEmiDrag);
+        check("EMI drop sets the phantom slot (gold ingot)", 5000,
+                () -> isItemFilter(Items.GOLD_INGOT) && mc.player.getInventory().countItem(Items.GOLD_INGOT) == 0);
+        check("EMI-set filter searches (1 gold drawer)", 15000, () -> visible(HighlightChannel.SEARCH) == 1);
+        step("emi: park mouse", 10, () -> setMouse(mc.mouseHandler, 0, 0));
+        step("shot: emi result", 800, () -> shot("14_emi_drop_result.png"));
+        // --- EMI fluid drag: water from EMI onto the slot ---
+        step("emi fluid: remove the activity scene's tanks, which hold water too", 300, () -> mc.getSingleplayerServer()
+                .executeBlocking(() -> List.of(actTankIn, actTankOut).forEach(pos -> mc.getSingleplayerServer().overworld()
+                        .setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL))));
+        step("emi fluid: start drag", 500, () -> startEmiDrag(dev.emi.emi.api.stack.EmiStack.of(Fluids.WATER)));
+        step("emi fluid: release", 500, this::releaseEmiDrag);
+        step("emi fluid: park mouse", 10, () -> setMouse(mc.mouseHandler, 0, 0));
+        check("EMI fluid drop sets a water filter", 5000, () -> isFluidFilter(Fluids.WATER));
+        check("water search finds the blue Ender Fluid Link (1)", 15000, () -> isFluidFilter(Fluids.WATER)
+                && visible(HighlightChannel.SEARCH) == 1);
+        step("shot: emi fluid result", 300, () -> shot("18_emi_fluid_drop.png"));
         step("quit", 1500, mc::stop);
     }
 
@@ -612,7 +642,21 @@ public final class ShotDirector {
         LevelSettings settings = new LevelSettings(WORLD, GameType.CREATIVE, false, Difficulty.PEACEFUL, true,
                 rules, WorldDataConfiguration.DEFAULT);
         mc.createWorldOpenFlows().createFreshLevel(WORLD, settings, new WorldOptions(SEED, false, false),
-                WorldPresets::createNormalWorldDimensions);
+                Boolean.getBoolean("frequencylens.scenery") ? WorldPresets::createNormalWorldDimensions : ShotDirector::flat);
+    }
+
+    /** Flat at the usual height, with room to bury things: made in no time, unlike hills and caves. */
+    private static WorldDimensions flat(RegistryAccess registries) {
+        FlatLevelGeneratorSettings settings = FlatLevelGeneratorSettings.getDefault(registries.lookupOrThrow(Registries.BIOME),
+                registries.lookupOrThrow(Registries.STRUCTURE_SET), registries.lookupOrThrow(Registries.PLACED_FEATURE));
+        settings.getLayersInfo().clear();
+        settings.getLayersInfo().add(new FlatLayerInfo(1, Blocks.BEDROCK));
+        settings.getLayersInfo().add(new FlatLayerInfo(123, Blocks.STONE));
+        settings.getLayersInfo().add(new FlatLayerInfo(3, Blocks.DIRT));
+        settings.getLayersInfo().add(new FlatLayerInfo(1, Blocks.GRASS_BLOCK));
+        settings.updateLayers();
+        return WorldPresets.createNormalWorldDimensions(registries)
+                .replaceOverworldGenerator(registries, new FlatLevelSource(settings));
     }
 
     private void buildScene() {

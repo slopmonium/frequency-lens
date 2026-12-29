@@ -59,6 +59,8 @@ legacyForge {
             gameDirectory = project.file(part ? "run-screenshots-${part}" : 'run-screenshots')
             programArguments.addAll '--width', '1600', '--height', '900'
             systemProperty 'frequencylens.shots', part ?: 'all'
+            // -Pscenery: hills and nicer graphics, for the pictures in the docs. Slower.
+            systemProperty 'frequencylens.scenery', project.hasProperty('scenery').toString()
             loadedMods = [mods."${mod_id}", mods.frequencylens_shots]
         }
         configureEach {
@@ -124,6 +126,34 @@ dependencies {
 }
 
 // GregTech ships LDLib, Registrate and Configuration inside its jar (Forge jar-in-jar).
+// Software rendering takes every core it gets, and the rest of the game waits for it. So the test client
+// draws as little as it can, whatever its options were.
+tasks.matching { it.name == 'runScreenshots' }.configureEach {
+    def part = project.findProperty('shots')
+    def optionsFile = file(part ? "run-screenshots-${part}/options.txt" : 'run-screenshots/options.txt')
+    def scenery = project.hasProperty('scenery')
+    doFirst {
+        def options = new LinkedHashMap<String, String>()
+        if (optionsFile.exists()) {
+            optionsFile.eachLine { line ->
+                def colon = line.indexOf(':')
+                if (colon > 0) options[line.substring(0, colon)] = line.substring(colon + 1)
+            }
+        }
+        options.putAll([version: '3465', onboardAccessibility: 'false', pauseOnLostFocus: 'false', guiScale: '3',
+                        fov: '0.25', enableVsync: 'false', tutorialStep: 'none', skipMultiplayerWarning: 'true',
+                        joinedFirstServer: 'true', narrator: '0', soundCategory_master: '0.0', fullscreen: 'false',
+                        lang: 'en_us'])
+        options.putAll(scenery
+                ? [renderDistance: '8', simulationDistance: '8', graphicsMode: '1', maxFps: '60', renderClouds: '"true"',
+                   ao: 'true', particles: '0', mipmapLevels: '4', biomeBlendRadius: '2', entityShadows: 'true']
+                : [renderDistance: '5', simulationDistance: '5', graphicsMode: '0', maxFps: '20', renderClouds: '"false"',
+                   ao: 'false', particles: '2', mipmapLevels: '0', biomeBlendRadius: '0', entityShadows: 'false'])
+        optionsFile.parentFile.mkdirs()
+        optionsFile.text = options.collect { key, value -> "${key}:${value}" }.join('\n') + '\n'
+    }
+}
+
 def extractGtceuLibraries = tasks.register('extractGtceuLibraries', Sync) {
     from({ zipTree(configurations.gtceuJar.singleFile) }) {
         include 'META-INF/jarjar/*.jar'
@@ -158,6 +188,13 @@ dependencies {
     modRuntimeOnly "maven.modrinth:guideme:${guideme_version}"
     // GregTech's LDLib2 crashes without Embeddium when it draws casings with connected textures.
     modRuntimeOnly "maven.modrinth:embeddium:${embeddium_version}"
+    // Only to start and tick development runs faster: ports of what modpacks use, Radium being Lithium for Forge.
+    // -Pplain leaves them out.
+    if (!project.hasProperty('plain')) {
+        modRuntimeOnly "maven.modrinth:modernfix:${modernfix_version}"
+        modRuntimeOnly "maven.modrinth:ferrite-core:${ferritecore_version}"
+        modRuntimeOnly "maven.modrinth:radium:${radium_version}"
+    }
     def gtceuLibraries = fileTree(layout.buildDirectory.dir('gtceu-libraries')) { include '*.jar' }
             .builtBy(extractGtceuLibraries)
     compileOnly gtceuLibraries
