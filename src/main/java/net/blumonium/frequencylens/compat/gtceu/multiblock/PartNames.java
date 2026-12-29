@@ -59,6 +59,10 @@ final class PartNames {
         return DYNAMOS.stream().anyMatch(kind -> kind.isApplicable(block));
     }
 
+    static boolean isEnergyHatch(Block block) {
+        return PartAbility.INPUT_ENERGY.isApplicable(block) || PartAbility.INPUT_LASER.isApplicable(block);
+    }
+
     /** Hatches come in a tier each, so they go by their kind; anything else by its first candidate. */
     static Component label(List<Block> candidates) {
         if (candidates.isEmpty()) {

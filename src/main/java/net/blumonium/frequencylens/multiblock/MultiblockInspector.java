@@ -30,14 +30,26 @@ public interface MultiblockInspector {
     /** The name of the multiblock at {@code pos}. */
     Component name(Level level, BlockPos pos);
 
-    /** Either a report to show in full, or one line when there is nothing to fix. */
-    record MachineResult(@Nullable MachineReport report, @Nullable Component message) {
+    /** A look at a running machine over some time, to find what keeps it from doing more. */
+    interface Observation {
+        /** Called at the end of every tick. False when the machine is gone or was changed. */
+        boolean sample();
+
+        MachineReport report();
+    }
+
+    /** A report to show in full, one line when there is nothing to fix, or a running machine to watch. */
+    record MachineResult(@Nullable MachineReport report, @Nullable Component message, @Nullable Observation observation) {
         public static MachineResult message(Component message) {
-            return new MachineResult(null, message);
+            return new MachineResult(null, message, null);
         }
 
         public static MachineResult report(MachineReport report) {
-            return new MachineResult(report, null);
+            return new MachineResult(report, null, null);
+        }
+
+        public static MachineResult watch(Observation observation) {
+            return new MachineResult(null, null, observation);
         }
     }
 }

@@ -89,8 +89,8 @@ a demo world, drives the real client, logs PASS/FAIL checks and takes screenshot
 xvfb-run -s "-screen 0 1600x900x24 +extension GLX" ./gradlew runScreenshots
 ```
 
-Add `-Pshots=multiblock` to run only the Multiblock Lens part, or `-Pshots=audit` for only its checks
-of single machines and hatches. Each uses its own directory, such as `run-screenshots-multiblock`.
+Add `-Pshots=multiblock` to run only the Multiblock Lens part, `-Pshots=audit` for only its checks
+of single machines and hatches, or `-Pshots=bottleneck` for only its checks of running machines. Each uses its own directory, such as `run-screenshots-multiblock`.
 
 | Area | What is checked |
 |---|---|
@@ -101,7 +101,7 @@ of single machines and hatches. Each uses its own directory, such as `run-screen
 | GregTech | Linking to a cover; centre and edge cells of the face grid; a cell with no link leaves the lens and machine alone |
 | AE2 | Two tunnels on one cable bus link separately, buried tunnels are highlighted, and a tunnel without a frequency leaves the lens alone |
 | Activity arrows | Drawers filling, emptying, both and idle; two Ender Drawers on one frequency; a storage controller; and GregTech tanks sharing a fluid channel |
-| Multiblock Lens | Wrong, missing and extra blocks; a missing hatch; the report for each kind of recipe problem; a generator with a full dynamo hatch, no lubricant and a blocked intake; the special needs of single machines and hatches (`AuditShots`); cleanrooms of random sizes with random blocks broken; and every GregTech multiblock compared with GregTech's own check, whole and with random blocks broken |
+| Multiblock Lens | Wrong, missing and extra blocks; a missing hatch; the report for each kind of recipe problem; a generator with a full dynamo hatch, no lubricant and a blocked intake; the special needs of single machines and hatches (`AuditShots`); running generators, boilers and other machines that are each held back by something else (`BottleneckShots`); cleanrooms of random sizes with random blocks broken; and every GregTech multiblock compared with GregTech's own check, whole and with random blocks broken |
 
 The images in `docs/screenshots` are cropped from its output.
 

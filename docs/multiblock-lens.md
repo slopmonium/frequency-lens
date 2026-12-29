@@ -5,12 +5,14 @@
 *Requires the [StarT fork](https://github.com/StarT-Dev-Team/GTM-StarT-Fork) of GregTech CEu Modern, 1.7.1
 or later.*
 
-Right-click a multiblock's controller, or any hatch of a formed one, to find out why it isn't working.
+Right-click a multiblock's controller, or any hatch of a formed one, to find out why it isn't working, or what keeps a
+running one from doing more.
 
 - [Recipe](#recipe)
 - [Incomplete structures](#incomplete-structures)
 - [Cleanrooms](#cleanrooms)
 - [Machines that aren't running](#machines-that-arent-running)
+- [Machines that are running](#machines-that-are-running)
 - [Machines without recipes](#machines-without-recipes)
 - [Limits](#limits)
 
@@ -88,8 +90,28 @@ slot to see the amounts.*
 | Fusion reactors | Not enough energy to start: still charging, or too few energy hatches |
 | Large boilers | No water, also while running, since a hot boiler explodes without it |
 
-If the machine stopped partway through a recipe, the lens shows that recipe and what ran out. If it is
-running, the action bar says what it is making.
+If the machine stopped partway through a recipe, the lens shows that recipe and what ran out.
+
+## Machines that are running
+
+On a running machine, the lens watches for ten seconds and then shows what holds it back. You can walk
+around meanwhile, up to 64 blocks away. A machine that happens to be idle between two runs when you click it
+gets the report above instead, with what it is waiting for. Sneak + right-click the air to stop.
+
+![The report for a large steam turbine: its input hatch is too small, with the EU/t each of its parts allows listed below](screenshots/multiblock-bottleneck.png)
+
+*Each part of a generator allows so many EU/t. The red one is the lowest; orange ones would be next.*
+
+| Machine | What can hold it back |
+|---|---|
+| All generators | Too little fuel, input hatches that run dry between deliveries, a small dynamo hatch, and nothing using the power |
+| Large turbines | The rotor holder's tier, the rotor's power, a rotor still speeding up, and input hatches too small for one full batch of fuel |
+| Combustion engines | No oxygen, too little of it, or a dynamo hatch too small to use it |
+| Large boilers | Heat, throttle, gaps in the fuel, and full output hatches |
+| Other machines | Pauses for ingredients, room or power; the energy hatches' voltage; and how many recipes run at once |
+
+A tank that is slowly running dry is reported too, with the time left. For turbines, the lens also names
+what would hold them back after a better rotor holder.
 
 ## Machines without recipes
 
@@ -107,6 +129,9 @@ Some multiblocks don't work from a list of recipes. The lens checks what each of
 
 ## Limits
 
+- A watch lasts ten seconds. Anything that happens less often, such as a delivery every minute, can look like
+  a shortage or be missed.
+- Generators from add-ons are only checked for fuel, their dynamo hatch and the use of their power.
 - The lens suggests one block for each position, although GregTech may accept others there.
 - GregTech doesn't always say why it turns a recipe down. When none of the lens's own checks explain it, the
   lens says so.

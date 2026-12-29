@@ -210,8 +210,8 @@ final class MultiblockShots {
                         logic.getProgress(), logic.getMaxProgress(), stored);
             });
         });
-        director.check("a running machine says so without a screen", 5000, () -> mc.screen == null
-                && director.actionBar().contains("is running"));
+        director.check("a running machine is watched, without a screen yet", 5000, () -> mc.screen == null
+                && director.actionBar().contains("Watching"));
         director.step("multiblock: cut the power", 300, () -> server(level -> {
             powered[0] = false;
             energy(level, 0);
@@ -270,10 +270,17 @@ final class MultiblockShots {
         audit();
     }
 
+    void planBottleneck() {
+        director.step("multiblock: build", 500, this::build);
+        director.step("multiblock: clear toasts", 6000, () -> Minecraft.getInstance().getToasts().clear());
+        new BottleneckShots(director).plan(this);
+    }
+
     private void audit() {
         generators.plan(this);
         director.step("multiblock: sweep every multiblock", 500, () -> server(this::sweep));
         new LiveShots(director).plan(this);
+        new BottleneckShots(director).plan(this);
     }
 
     /** Clicks the machine once {@code change} has been made, and checks the report that opens. */
@@ -695,6 +702,8 @@ final class MultiblockShots {
         LOG.info("[shots] report: {} / {} / hint '{}'", report.name().getString(), report.status().getString(),
                 report.hint().getString());
         report.problems().forEach(problem -> LOG.info("[shots]   machine: {}", problem.text().getString()));
+        report.limits().forEach(limit -> LOG.info("[shots]   allows: {} {} ({})", limit.label().getString(),
+                limit.value().getString(), limit.state()));
         for (MachineReport.RecipeMatch recipe : report.recipes()) {
             LOG.info("[shots]   recipe: {} ({}) {}", recipe.title().getString(), recipe.details().getString(),
                     recipe.problems().stream().map(problem -> problem.text().getString()).toList());

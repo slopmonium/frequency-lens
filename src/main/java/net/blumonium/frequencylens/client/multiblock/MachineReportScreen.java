@@ -8,12 +8,14 @@ import net.blumonium.frequencylens.client.FluidIcons;
 import net.blumonium.frequencylens.client.LensScreen;
 import net.blumonium.frequencylens.multiblock.MachineReport;
 import net.blumonium.frequencylens.multiblock.MachineReport.Icon;
+import net.blumonium.frequencylens.multiblock.MachineReport.Limit;
 import net.blumonium.frequencylens.multiblock.MachineReport.Problem;
 import net.blumonium.frequencylens.multiblock.MachineReport.RecipeMatch;
 import net.blumonium.frequencylens.multiblock.MachineReport.Slot;
 import net.blumonium.frequencylens.multiblock.MachineReport.SlotState;
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
@@ -26,6 +28,11 @@ import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import org.jetbrains.annotations.Nullable;
 
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
@@ -35,9 +42,11 @@ import java.util.Locale;
 
 /**
  * Why a formed multiblock isn't running: what is wrong with the machine, then the recipes closest to what
- * its hatches hold (one at a time, best first) with everything each one lacks. A snapshot: click the machine
- * again for a new one.
+ * its hatches hold (one at a time, best first) with everything each one lacks. For a machine that was watched
+ * while it ran: what holds it back, and what each of its parts allows. A snapshot: click the machine again for
+ * a new one.
  */
+@Mod.EventBusSubscriber(modid = FrequencyLens.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public class MachineReportScreen extends Screen {
     private static final ResourceLocation BACKGROUND = FrequencyLens.id("textures/gui/multiblock_report.png");
     private static final int WIDTH = 232;
@@ -62,8 +71,14 @@ public class MachineReportScreen extends Screen {
 
     private static final DecimalFormat CHANCE = new DecimalFormat("0.##", DecimalFormatSymbols.getInstance(Locale.ROOT));
 
+    /** A watched machine's report that came while another screen was open. */
+    @Nullable
+    private static MachineReport waiting;
+
     private final MachineReport report;
     private int shown;
+    /** Where the recipe part starts, below the top of the content. */
+    private int recipeY;
     private int left;
     private int top;
     private int panelHeight;
@@ -75,6 +90,28 @@ public class MachineReportScreen extends Screen {
     public MachineReportScreen(MachineReport report) {
         super(report.name());
         this.report = report;
+    }
+
+    /** Opens the screen. A watched machine's report comes seconds after the click, so it waits its turn. */
+    public static void show(MachineReport report) {
+        Minecraft minecraft = Minecraft.getInstance();
+        boolean busy = minecraft.screen != null && !(minecraft.screen instanceof MachineReportScreen);
+        waiting = busy && !report.limits().isEmpty() ? report : null;
+        if (waiting == null) {
+            minecraft.setScreen(new MachineReportScreen(report));
+        }
+    }
+
+    @SubscribeEvent
+    public static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (waiting != null && event.phase == TickEvent.Phase.END) {
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft.level == null) {
+                waiting = null;
+            } else if (minecraft.screen == null) {
+                show(waiting);
+            }
+        }
     }
 
     public MachineReport report() {
@@ -150,8 +187,13 @@ public class MachineReportScreen extends Screen {
         int start = y;
         y += 4;
         if (!report.problems().isEmpty()) {
-            y = heading(graphics, Component.translatable("frequencylens.machine.heading.machine"), x, y);
+            y = heading(graphics, Component.translatable(report.limits().isEmpty()
+                    ? "frequencylens.machine.heading.machine" : "frequencylens.machine.heading.limit"), x, y);
             y = problems(graphics, report.problems(), x, y, mouseX, mouseY);
+        }
+        if (!report.limits().isEmpty()) {
+            y = heading(graphics, Component.translatable("frequencylens.machine.heading.parts"), x, y);
+            y = limits(graphics, report.limits(), x, y, mouseX, mouseY);
         }
         if (report.recipes().isEmpty()) {
             for (FormattedCharSequence line : font.split(report.hint(), CONTENT_WIDTH)) {
@@ -162,6 +204,7 @@ public class MachineReportScreen extends Screen {
             }
             return y - start + 2;
         }
+        recipeY = y - start;
         RecipeMatch recipe = report.recipes().get(shown);
         y = recipeHeader(graphics, recipe, x, y, mouseX, mouseY);
         y = slots(graphics, recipe, x, y + 4, mouseX, mouseY) + 4;
@@ -209,6 +252,26 @@ public class MachineReportScreen extends Screen {
                 }
             }
             y += rowHeight;
+        }
+        return y + 4;
+    }
+
+    private int limits(GuiGraphics graphics, List<Limit> limits, int x, int y, int mouseX, int mouseY) {
+        for (Limit limit : limits) {
+            if (graphics != null) {
+                int colour = SLOT_COLORS[limit.state().ordinal()];
+                if (limit.state() == SlotState.MISSING) {
+                    graphics.fill(x - 2, y - 1, x + CONTENT_WIDTH + 2, y + 17, 0x40E05252);
+                }
+                icon(graphics, limit.icon(), x, y);
+                if (over(mouseX, mouseY, x, y, 16)) {
+                    tooltip = iconTooltip(limit.icon());
+                }
+                int valueWidth = font.width(limit.value());
+                graphics.drawString(font, clip(limit.label(), CONTENT_WIDTH - 28 - valueWidth), x + 22, y + 4, 0xFFFFFF, false);
+                graphics.drawString(font, limit.value(), x + CONTENT_WIDTH - valueWidth, y + 4, colour, false);
+            }
+            y += 18;
         }
         return y + 4;
     }
@@ -410,12 +473,8 @@ public class MachineReportScreen extends Screen {
 
     /** Screen position of the middle of a paging button (also used by the dev screenshot harness). */
     public int[] pageButtonCenter(boolean next) {
-        int y = 4;
-        if (!report.problems().isEmpty()) {
-            y = problems(null, report.problems(), 0, heading(null, Component.empty(), 0, y), 0, 0);
-        }
         return new int[] {left + CONTENT_X + (next ? CONTENT_WIDTH - BUTTON / 2 : BUTTON / 2),
-                top + HEADER_HEIGHT - (int) scroll + y + BUTTON / 2};
+                top + HEADER_HEIGHT - (int) scroll + recipeY + BUTTON / 2};
     }
 
     private void page(int step) {

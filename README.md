@@ -18,7 +18,8 @@ outlined through walls. A second lens finds what is wrong with GregTech multiblo
 - **Tracer lines and activity arrows:** optionally draw lines to each match, and see what is moving in or
   out.
 - **Multiblock Lens:** with GregTech installed, outline the blocks that keep a multiblock from forming, or
-  see what a formed one is missing to run a recipe.
+  see what a formed one is missing to run a recipe. Click a running one to see what limits it, such as a
+  generator's rotor holder, input hatch or dynamo hatch.
 - **Mod integrations:** GregTech Ender Links, Applied Energistics 2 P2P tunnels, and EMI drag and drop.
 
 ## Getting started

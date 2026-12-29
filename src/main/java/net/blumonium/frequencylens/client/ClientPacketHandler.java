@@ -32,6 +32,6 @@ public final class ClientPacketHandler {
     }
 
     public static void handleMachineReport(MachineReportPacket packet) {
-        Minecraft.getInstance().setScreen(new MachineReportScreen(packet.report()));
+        MachineReportScreen.show(packet.report());
     }
 }

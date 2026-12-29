@@ -8,7 +8,7 @@ import net.minecraftforge.fluids.FluidStack;
 import java.util.List;
 
 /**
- * Why a formed multiblock isn't running.
+ * Why a formed multiblock isn't running, or what keeps a running one from doing more.
  *
  * @param icon     the controller
  * @param name     the multiblock's name
@@ -16,9 +16,16 @@ import java.util.List;
  * @param problems what is wrong with the machine itself, whatever the recipe
  * @param recipes  the recipes closest to what its hatches hold, best first
  * @param hint     shown in place of the recipes when there are none
+ * @param limits   for a machine that was watched while it ran, what each part of it allows; otherwise empty
  */
 public record MachineReport(ItemStack icon, Component name, Component status, List<Problem> problems,
-                            List<RecipeMatch> recipes, Component hint) {
+                            List<RecipeMatch> recipes, Component hint, List<Limit> limits) {
+
+    /** A report on a machine that isn't running. */
+    public MachineReport(ItemStack icon, Component name, Component status, List<Problem> problems,
+                         List<RecipeMatch> recipes, Component hint) {
+        this(icon, name, status, problems, recipes, hint, List.of());
+    }
 
     public enum SlotState {
         /** Present in full, or there is room for it. */
@@ -74,6 +81,28 @@ public record MachineReport(ItemStack icon, Component name, Component status, Li
     }
 
     /**
+     * How much one part of a running machine allows.
+     *
+     * @param state MISSING for the part that holds the machine back, SHORT for one that would be next
+     */
+    public record Limit(Icon icon, Component label, Component value, SlotState state) {
+        void write(FriendlyByteBuf buf) {
+            icon.write(buf);
+            buf.writeComponent(label);
+            buf.writeComponent(value);
+            buf.writeByte(state.ordinal());
+        }
+
+        static Limit read(FriendlyByteBuf buf) {
+            return new Limit(Icon.read(buf), buf.readComponent(), buf.readComponent(), readState(buf));
+        }
+    }
+
+    private static SlotState readState(FriendlyByteBuf buf) {
+        return SlotState.VALUES[Math.floorMod(buf.readByte(), SlotState.VALUES.length)];
+    }
+
+    /**
      * One ingredient or product of a recipe.
      *
      * @param need     how much the recipe uses or makes
@@ -96,7 +125,7 @@ public record MachineReport(ItemStack icon, Component name, Component status, Li
 
         static Slot read(FriendlyByteBuf buf) {
             return new Slot(Icon.read(buf), buf.readVarLong(), buf.readVarLong(),
-                    SlotState.VALUES[Math.floorMod(buf.readByte(), SlotState.VALUES.length)], buf.readBoolean(),
+                    readState(buf), buf.readBoolean(),
                     buf.readBoolean(), buf.readFloat());
         }
     }
@@ -125,10 +154,12 @@ public record MachineReport(ItemStack icon, Component name, Component status, Li
         buf.writeCollection(problems, (b, p) -> p.write(b));
         buf.writeCollection(recipes, (b, r) -> r.write(b));
         buf.writeComponent(hint);
+        buf.writeCollection(limits, (b, l) -> l.write(b));
     }
 
     public static MachineReport read(FriendlyByteBuf buf) {
         return new MachineReport(buf.readItem(), buf.readComponent(), buf.readComponent(),
-                buf.readList(Problem::read), buf.readList(RecipeMatch::read), buf.readComponent());
+                buf.readList(Problem::read), buf.readList(RecipeMatch::read), buf.readComponent(),
+                buf.readList(Limit::read));
     }
 }

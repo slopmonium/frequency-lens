@@ -101,7 +101,7 @@ final class RecipeCheck {
         RecipeLogic logic = machine == null ? null : machine.getRecipeLogic();
         GTRecipe current = logic == null ? null : logic.getLastRecipe();
         if (logic != null && logic.isWorking() && current != null) {
-            return running(machine, icon, name, current);
+            return running(machine, icon, name);
         }
         // A recipe that is under way is explained like any other, whatever the machine.
         boolean started = current != null && (logic.isWaiting() || logic.getProgress() > 0);
@@ -176,15 +176,21 @@ final class RecipeCheck {
 
     // ---- the machine itself ----------------------------------------------------------------------
 
-    /** A machine that is running, and what will stop it soon. */
-    private static MachineResult running(WorkableMultiblockMachine machine, ItemStack icon, Component name, GTRecipe current) {
+    /** What will stop a running machine soon; without that, a watch to find what holds it back. */
+    private MachineResult running(WorkableMultiblockMachine machine, ItemStack icon, Component name) {
         List<Problem> problems = new ArrayList<>();
         MachineRules.always(machine, problems);
-        int percent = (int) (machine.getRecipeLogic().getProgressPercent() * 100);
-        return problems.isEmpty()
-                ? message("message.frequencylens.multiblock.running", ChatFormatting.GREEN, name, title(current), percent)
+        return problems.isEmpty() ? MachineResult.watch(RunningWatch.of(machine, icon, name, this))
                 : MachineResult.report(new MachineReport(icon, name,
                 Component.translatable("frequencylens.machine.status.running"), problems, List.of(), Component.empty()));
+    }
+
+    /** What the machine lacks to run {@code recipe} once more. */
+    RecipeMatch nextRun(WorkableMultiblockMachine machine, GTRecipe recipe) {
+        Hatches hatches = new Hatches(machine);
+        Candidate candidate = score(recipe, recipe.recipeType, hatches, 0);
+        return explain(machine, candidate == null ? new Candidate(recipe, recipe.recipeType, hatches.all, 0) : candidate,
+                hatches, false, false, true);
     }
 
     /** Machines that work without a recipe list. */
@@ -538,7 +544,7 @@ final class RecipeCheck {
                         : "frequencylens.machine.problem.no_energy")));
     }
 
-    private static Component voltage(int tier) {
+    static Component voltage(int tier) {
         return Component.literal(GTValues.VN[Math.max(0, Math.min(GTValues.VN.length - 1, tier))]);
     }
 

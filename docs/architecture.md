@@ -169,6 +169,12 @@ further apart. The client draws the result with `HighlightRenderer`.
 how much they hold that it doesn't use. The best few are then explained one requirement at a time. Nothing
 is consumed: each test is a simulation, and recipe modifiers are never run because some of them use energy.
 
+**Running machines** (`RunningWatch`). `MachineWatcher` samples the machine at the end of every server tick for
+ten seconds: whether it worked, and what its hatches hold. `GeneratorWatch` turns that into the EU/t each step
+allows, from fuel to rotor to dynamo hatch to whatever takes the power, and names the lowest. How much a rotor
+or engine could make is worked out as GregTech's recipe modifiers do. `ProcessingWatch` and `BoilerWatch` do the
+same for machines that use power and for boilers. A tick's sample only reads a few numbers.
+
 **Rules of single machines.** Much of what stops a GregTech machine isn't in its pattern or its recipes, and
 GregTech often doesn't say so. These rules are repeated in classes of their own:
 

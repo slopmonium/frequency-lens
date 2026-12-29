@@ -1,6 +1,7 @@
 package net.blumonium.frequencylens.item;
 
 import net.blumonium.frequencylens.FrequencyLens;
+import net.blumonium.frequencylens.multiblock.MachineWatcher;
 import net.blumonium.frequencylens.multiblock.MultiblockInspector;
 import net.blumonium.frequencylens.multiblock.Multiblocks;
 import net.blumonium.frequencylens.multiblock.StructureWatcher;
@@ -27,7 +28,8 @@ import java.util.List;
 
 /**
  * Finds out what is wrong with a GregTech multiblock: outlines the blocks that keep it from forming, or
- * shows what a formed one lacks to run the recipe closest to what its hatches hold.
+ * shows what a formed one lacks to run the recipe closest to what its hatches hold. A machine that is running
+ * is watched for a while, to find what keeps it from doing more.
  */
 public class MultiblockLensItem extends Item {
     /** Looking through every recipe takes a few milliseconds, so a held-down button only does it twice a second. */
@@ -77,11 +79,19 @@ public class MultiblockLensItem extends Item {
 
     private static void inspect(ServerPlayer player, MultiblockInspector inspector, BlockPos controller) {
         if (StructureWatcher.start(player, inspector, controller)) {
+            MachineWatcher.stop(player);
             player.level().playSound(null, controller, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS,
                     1.0F, 0.8F);
             return;
         }
         MultiblockInspector.MachineResult result = inspector.inspectMachine(player.serverLevel(), controller, player);
+        if (result.observation() != null) {
+            if (!MachineWatcher.isWatching(player, controller)) {
+                MachineWatcher.start(player, controller, inspector.name(player.level(), controller), result.observation());
+            }
+            return;
+        }
+        MachineWatcher.stop(player);
         if (result.report() != null) {
             LensNetwork.sendTo(player, new MachineReportPacket(result.report()));
         } else if (result.message() != null) {
@@ -97,7 +107,7 @@ public class MultiblockLensItem extends Item {
             if (Multiblocks.inspector() == null) {
                 tell(serverPlayer, Component.translatable("message.frequencylens.multiblock.no_gregtech")
                         .withStyle(ChatFormatting.RED));
-            } else if (player.isShiftKeyDown() && StructureWatcher.stop(serverPlayer)) {
+            } else if (player.isShiftKeyDown() && (StructureWatcher.stop(serverPlayer) | MachineWatcher.stop(serverPlayer))) {
                 tell(serverPlayer, Component.translatable("message.frequencylens.multiblock.cleared")
                         .withStyle(ChatFormatting.GRAY));
             }
@@ -119,6 +129,8 @@ public class MultiblockLensItem extends Item {
         tooltip.add(Component.translatable("item.frequencylens.multiblock_lens.tooltip.structure")
                 .withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable("item.frequencylens.multiblock_lens.tooltip.recipe")
+                .withStyle(ChatFormatting.GRAY));
+        tooltip.add(Component.translatable("item.frequencylens.multiblock_lens.tooltip.watch")
                 .withStyle(ChatFormatting.GRAY));
         tooltip.add(Component.translatable("item.frequencylens.multiblock_lens.tooltip.clear")
                 .withStyle(ChatFormatting.DARK_GRAY));

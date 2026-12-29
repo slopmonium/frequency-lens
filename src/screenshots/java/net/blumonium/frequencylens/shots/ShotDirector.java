@@ -116,7 +116,7 @@ public final class ShotDirector {
         }));
     }
 
-    private void waitUntil(String name, long minDelayMs, BooleanSupplier condition) {
+    void waitUntil(String name, long minDelayMs, BooleanSupplier condition) {
         steps.add(new Step(name, minDelayMs, condition));
     }
 
@@ -190,6 +190,12 @@ public final class ShotDirector {
         if ("audit".equals(System.getProperty("frequencylens.shots"))) {
             // -Pshots=audit: just what GregTech's machines and hatches need besides blocks and ingredients.
             new MultiblockShots(this).planAudit();
+            step("quit", 1500, mc::stop);
+            return;
+        }
+        if ("bottleneck".equals(System.getProperty("frequencylens.shots"))) {
+            // -Pshots=bottleneck: just running machines with something that limits them.
+            new MultiblockShots(this).planBottleneck();
             step("quit", 1500, mc::stop);
             return;
         }
