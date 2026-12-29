@@ -10,6 +10,7 @@ import com.gregtechceu.gtceu.api.pattern.error.PatternError;
 import com.gregtechceu.gtceu.api.pattern.error.PatternStringError;
 import com.gregtechceu.gtceu.api.pattern.error.SinglePredicateError;
 import com.gregtechceu.gtceu.api.pattern.predicates.SimplePredicate;
+import com.gregtechceu.gtceu.common.machine.multiblock.electric.CleanroomMachine;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import net.blumonium.frequencylens.multiblock.StructureReport;
@@ -22,6 +23,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
@@ -83,6 +85,14 @@ final class StructureCheck {
                     List.of(Component.translatable("frequencylens.multiblock.note.no_pattern")));
         }
 
+        if (controller instanceof CleanroomMachine room) {
+            CleanroomPlan plan = cleanroom(room, level, pattern);
+            if (plan != null) {
+                Fit fit = new Fit(plan.layout(), level, center, room.getFrontFacing());
+                return new Walk(controller, pattern, level, name, center, fit, plan).report(viewer, null);
+            }
+        }
+
         Direction front = controller.self().getFrontFacing();
         Direction up = controller.self().getUpwardsFacing();
         boolean flip = controller.self().allowFlip();
@@ -104,7 +114,17 @@ final class StructureCheck {
                 turnTo = turned.facing;
             }
         }
-        return new Walk(controller, level, name, center, fit).report(viewer, turnTo);
+        return new Walk(controller, pattern, level, name, center, fit, null).report(viewer, turnTo);
+    }
+
+    @Nullable
+    private CleanroomPlan cleanroom(CleanroomMachine room, ServerLevel level, BlockPattern pattern) {
+        try {
+            return CleanroomPlan.of(room, level, (TraceabilityPredicate[][][]) blockMatches.get(pattern),
+                    (int[]) centerOffset.get(pattern), pattern.aisleRepetitions);
+        } catch (ReflectiveOperationException e) {
+            throw unreadable(e);
+        }
     }
 
     private static Fit better(@Nullable Fit a, Fit b) {
@@ -113,8 +133,62 @@ final class StructureCheck {
 
     private Fit fit(BlockPattern pattern, ServerLevel level, BlockPos center, Direction facing, Direction up,
                     boolean allowFlip) {
-        Fit fit = new Fit(pattern, level, center, facing, up, false);
-        return allowFlip && fit.wrong > 0 ? better(fit, new Fit(pattern, level, center, facing, up, true)) : fit;
+        Fit fit = new Fit(layout(pattern, facing, up, false), level, center, facing);
+        return allowFlip && fit.wrong > 0 ? better(fit, new Fit(layout(pattern, facing, up, true), level, center, facing)) : fit;
+    }
+
+    /**
+     * A pattern and which way round it goes.
+     *
+     * @param cells   by layer, row and column
+     * @param repeats the least and most times each layer repeats
+     * @param offset  the controller's column, row and layer
+     * @param stepX   the way columns run in the world; likewise rows ({@code stepY}) and layers ({@code stepZ})
+     */
+    record Layout(TraceabilityPredicate[][][] cells, int[][] repeats, int[] offset, BlockPos stepX, BlockPos stepY,
+                  BlockPos stepZ) {
+    }
+
+    private Layout layout(BlockPattern pattern, Direction facing, Direction up, boolean flipped) {
+        try {
+            // The offset only swaps and negates axes, so three unit steps describe all of it.
+            return new Layout((TraceabilityPredicate[][][]) blockMatches.get(pattern), pattern.aisleRepetitions,
+                    (int[]) centerOffset.get(pattern),
+                    (BlockPos) relativeOffset.invoke(pattern, 1, 0, 0, facing, up, flipped),
+                    (BlockPos) relativeOffset.invoke(pattern, 0, 1, 0, facing, up, flipped),
+                    (BlockPos) relativeOffset.invoke(pattern, 0, 0, 1, facing, up, flipped));
+        } catch (ReflectiveOperationException e) {
+            throw unreadable(e);
+        }
+    }
+
+    private static IllegalStateException unreadable(ReflectiveOperationException e) {
+        return new IllegalStateException("Could not read a GregTech multiblock pattern", e);
+    }
+
+    /** Whether a place takes anything at all. {@code isAny()} is also true where only some machines are banned. */
+    private static boolean takesAnything(TraceabilityPredicate cell) {
+        return cell.isAny() && cell.common.size() == 1 && cell.common.get(0) == SimplePredicate.ANY;
+    }
+
+    /** Whether the block could go here, leaving aside limits and rules that depend on other blocks. */
+    static boolean fits(MultiblockState probe, TraceabilityPredicate cell, BlockPos pos) {
+        if (!probe.update(pos, cell)) {
+            return true; // unloaded: unknown, reported separately
+        }
+        for (SimplePredicate predicate : cell.common) {
+            probe.getMatchContext().reset();
+            if (predicate.test(probe)) {
+                return true;
+            }
+        }
+        for (SimplePredicate predicate : cell.limited) {
+            probe.getMatchContext().reset();
+            if (predicate.predicate.test(probe)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** One layer of the pattern, placed {@code z} blocks behind (or in front of) the controller's layer. */
@@ -122,7 +196,7 @@ final class StructureCheck {
     }
 
     /** The pattern lined up with the world one way round, with the layer repeats that fit best. */
-    private final class Fit {
+    private static final class Fit {
         final TraceabilityPredicate[][][] cells;
         final Direction facing;
         final List<Layer> layers = new ArrayList<>();
@@ -142,22 +216,17 @@ final class StructureCheck {
         private final Map<Long, int[]> best = new HashMap<>();
         private boolean countLeftovers;
 
-        Fit(BlockPattern pattern, ServerLevel level, BlockPos center, Direction facing, Direction up, boolean flipped) {
+        Fit(Layout layout, ServerLevel level, BlockPos center, Direction facing) {
             this.facing = facing;
             this.center = center;
-            this.repeats = pattern.aisleRepetitions;
+            this.cells = layout.cells;
+            this.repeats = layout.repeats;
+            this.offset = layout.offset;
+            this.stepX = layout.stepX;
+            this.stepY = layout.stepY;
+            this.stepZ = layout.stepZ;
             this.probe = new MultiblockState(level, center);
             this.probe.clean();
-            try {
-                this.cells = (TraceabilityPredicate[][][]) blockMatches.get(pattern);
-                this.offset = (int[]) centerOffset.get(pattern);
-                // The offset only swaps and negates axes, so three unit steps describe all of it.
-                this.stepX = (BlockPos) relativeOffset.invoke(pattern, 1, 0, 0, facing, up, flipped);
-                this.stepY = (BlockPos) relativeOffset.invoke(pattern, 0, 1, 0, facing, up, flipped);
-                this.stepZ = (BlockPos) relativeOffset.invoke(pattern, 0, 0, 1, facing, up, flipped);
-            } catch (ReflectiveOperationException e) {
-                throw new IllegalStateException("Could not read a GregTech multiblock pattern", e);
-            }
             // A finished structure needs no guessing, whatever stands next to it.
             int total = solveAll();
             if (total > 0) {
@@ -271,7 +340,7 @@ final class StructureCheck {
                 for (int y = 0; y < cells[aisle].length; y++) {
                     for (int x = 0; x < cells[aisle][y].length; x++) {
                         TraceabilityPredicate cell = cells[aisle][y][x];
-                        if (!cell.isAny() && !fits(cell, pos(x, y, z))) {
+                        if (!takesAnything(cell) && !fits(cell, pos(x, y, z))) {
                             cost++;
                         }
                     }
@@ -280,35 +349,22 @@ final class StructureCheck {
             });
         }
 
-        /** Whether the block could go here, leaving aside limits and rules that depend on other blocks. */
         boolean fits(TraceabilityPredicate cell, BlockPos pos) {
-            if (!probe.update(pos, cell)) {
-                return true; // unloaded: unknown, reported separately
-            }
-            for (SimplePredicate predicate : cell.common) {
-                probe.getMatchContext().reset();
-                if (predicate.test(probe)) {
-                    return true;
-                }
-            }
-            for (SimplePredicate predicate : cell.limited) {
-                probe.getMatchContext().reset();
-                if (predicate.predicate.test(probe)) {
-                    return true;
-                }
-            }
-            return false;
+            return StructureCheck.fits(probe, cell, pos);
         }
     }
 
     /** A block found to be wrong in one pass. */
-    private record Mismatch(BlockPos pos, TraceabilityPredicate cell, Kind kind, @Nullable Component reason,
+    private record Mismatch(BlockPos pos, @Nullable TraceabilityPredicate cell, Kind kind, @Nullable Component reason,
                             @Nullable BlockState clash) {
     }
 
     /** Goes over a lined-up pattern with GregTech's own predicates, in GregTech's order. */
     private static final class Walk {
         private final IMultiController controller;
+        private final BlockPattern pattern;
+        @Nullable
+        private final CleanroomPlan cleanroom;
         private final ServerLevel level;
         private final Component name;
         private final BlockPos center;
@@ -323,8 +379,11 @@ final class StructureCheck {
         /** What already fills each kind of cell, to suggest the coil or glass the player is using. */
         private final Map<TraceabilityPredicate, Object2IntOpenHashMap<Block>> used = new IdentityHashMap<>();
 
-        Walk(IMultiController controller, ServerLevel level, Component name, BlockPos center, Fit fit) {
+        Walk(IMultiController controller, BlockPattern pattern, ServerLevel level, Component name, BlockPos center,
+             Fit fit, @Nullable CleanroomPlan cleanroom) {
             this.controller = controller;
+            this.pattern = pattern;
+            this.cleanroom = cleanroom;
             this.level = level;
             this.name = name;
             this.center = center;
@@ -334,6 +393,11 @@ final class StructureCheck {
         StructureReport report(BlockPos viewer, @Nullable Direction turnTo) {
             pass(null, null);
             settleClashes();
+            BlockPos falseFloor = cleanroom == null ? null : cleanroom.falseFloor();
+            if (falseFloor != null && mismatches.stream().noneMatch(m -> m.pos.equals(falseFloor))) {
+                mismatches.add(new Mismatch(falseFloor, null, Kind.RULE,
+                        Component.translatable("frequencylens.multiblock.cleanroom.false_floor"), null));
+            }
 
             List<Expected> expected = new ArrayList<>();
             Map<TraceabilityPredicate, Integer> expectedIndex = new IdentityHashMap<>();
@@ -369,7 +433,7 @@ final class StructureCheck {
                 fixes.add(new Fix(mismatch.pos, mismatch.kind, expect, reason));
             }
 
-            List<Component> notes = new ArrayList<>();
+            List<Component> notes = cleanroom == null ? new ArrayList<>() : cleanroom.notes();
             List<SimplePredicate> lacking = new ArrayList<>();
             for (Object2IntMap.Entry<SimplePredicate> entry : counts.object2IntEntrySet()) {
                 SimplePredicate predicate = entry.getKey();
@@ -398,18 +462,32 @@ final class StructureCheck {
                 optionLabel = options.isEmpty() ? null : label(first);
             }
             if (total == 0 && notes.isEmpty()) {
-                notes.add(unexplained());
+                BlockPos rejected = unexplained(notes);
+                if (rejected != null) {
+                    total++;
+                    reasons.add(Component.translatable("frequencylens.multiblock.reason.rejected"));
+                    fixes.add(new Fix(rejected, Kind.RULE, -1, reasons.size() - 1));
+                }
             }
             return new StructureReport(center, name, total, expected, reasons, fixes, options, optionLabel, notes);
         }
 
-        /** Every block fits, yet GregTech hasn't formed it: it is about to, or a rule of its own says no. */
-        private Component unexplained() {
-            PatternError error = controller.getMultiblockState().error;
-            if (error instanceof PatternStringError && error != MultiblockState.UNINIT_ERROR) {
-                return Component.translatable("frequencylens.multiblock.note.gregtech", error.getErrorInfo());
+        /**
+         * Every block fits, yet GregTech hasn't formed it: it is about to, or a rule of its own says no. Adds a
+         * note, or returns the block that GregTech stops at.
+         */
+        @Nullable
+        private BlockPos unexplained(List<Component> notes) {
+            MultiblockState state = new MultiblockState(level, center);
+            if (pattern.checkPatternAt(state, false)) {
+                notes.add(Component.translatable("frequencylens.multiblock.note.looks_complete"));
+                return null;
             }
-            return Component.translatable("frequencylens.multiblock.note.looks_complete");
+            if (state.error instanceof PatternStringError error) {
+                notes.add(Component.translatable("frequencylens.multiblock.note.gregtech", error.getErrorInfo()));
+                return null;
+            }
+            return state.getPos();
         }
 
         /**
@@ -433,7 +511,7 @@ final class StructureCheck {
                 TraceabilityPredicate[][] rows = fit.cells[layer.aisle];
                 for (int y = 0; y < rows.length; y++) {
                     for (int x = 0; x < rows[y].length; x++) {
-                        if (!rows[y][x].isAny()) {
+                        if (!takesAnything(rows[y][x])) {
                             test(state, rows[y][x], fit.pos(x, y, layer.z));
                         }
                     }
@@ -454,6 +532,9 @@ final class StructureCheck {
             }
             PatternError error = null;
             if (cell.test(state)) {
+                if (cell.isAny()) {
+                    return;
+                }
                 if (!isTakenPart(state)) {
                     used.computeIfAbsent(cell, c -> new Object2IntOpenHashMap<>())
                             .addTo(state.getBlockState().getBlock(), 1);
@@ -461,6 +542,11 @@ final class StructureCheck {
                 }
                 mismatches.add(new Mismatch(pos, cell, Kind.RULE,
                         Component.translatable("frequencylens.multiblock.reason.shared"), null));
+                return;
+            }
+            if (cell.isAny()) {
+                mismatches.add(new Mismatch(pos, cell, Kind.RULE,
+                        Component.translatable("frequencylens.multiblock.reason.banned"), null));
                 return;
             }
             error = state.error;
@@ -535,9 +621,13 @@ final class StructureCheck {
         private static Component describe(@Nullable PatternError error) {
             if (error instanceof SinglePredicateError single) {
                 boolean layer = single.type >= 2;
+                List<Block> blocks = PartNames.candidates(single.predicate);
+                int most = layer ? single.predicate.maxLayerCount : single.predicate.maxCount;
+                if (!blocks.isEmpty() && blocks.get(0) instanceof DoorBlock) {
+                    most /= 2; // GregTech counts the halves
+                }
                 return Component.translatable(layer ? "frequencylens.multiblock.reason.too_many_layer"
-                                : "frequencylens.multiblock.reason.too_many",
-                        layer ? single.predicate.maxLayerCount : single.predicate.maxCount, label(PartNames.candidates(single.predicate)));
+                        : "frequencylens.multiblock.reason.too_many", most, label(blocks));
             }
             if (error instanceof PatternStringError) {
                 return error.getErrorInfo();

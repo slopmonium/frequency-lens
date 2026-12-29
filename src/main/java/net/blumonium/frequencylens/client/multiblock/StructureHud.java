@@ -144,11 +144,14 @@ public final class StructureHud {
 
     private static List<Row> rows(StructureReport report) {
         // Missing and wrong blocks of one kind are counted together: that is how many to go and get.
-        record Key(int expected, int reason) {
+        // Places with different rules can want the same block, so go by its name.
+        record Key(String expected, int reason) {
         }
         Map<Key, List<StructureReport.Fix>> groups = new LinkedHashMap<>();
         for (StructureReport.Fix fix : report.fixes()) {
-            groups.computeIfAbsent(new Key(fix.expected(), fix.reason()), key -> new ArrayList<>()).add(fix);
+            StructureReport.Expected expected = report.expected(fix);
+            groups.computeIfAbsent(new Key(expected == null ? "" : expected.label().getString(), fix.reason()),
+                    key -> new ArrayList<>()).add(fix);
         }
         List<Row> rows = new ArrayList<>();
         for (List<StructureReport.Fix> fixes : groups.values()) {

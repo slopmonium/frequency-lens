@@ -101,7 +101,7 @@ Add `-Pshots=multiblock` to run only the Multiblock Lens part. It uses its own d
 | GregTech | Linking to a cover; centre and edge cells of the face grid; a cell with no link leaves the lens and machine alone |
 | AE2 | Two tunnels on one cable bus link separately, buried tunnels are highlighted, and a tunnel without a frequency leaves the lens alone |
 | Activity arrows | Drawers filling, emptying, both and idle; two Ender Drawers on one frequency; a storage controller; and GregTech tanks sharing a fluid channel |
-| Multiblock Lens | Wrong, missing and extra blocks; a missing hatch; the report for each kind of recipe problem; and every GregTech multiblock compared with GregTech's own check, whole and with random blocks broken |
+| Multiblock Lens | Wrong, missing and extra blocks; a missing hatch; the report for each kind of recipe problem; a generator with a full dynamo hatch; cleanrooms of random sizes with random blocks broken; and every GregTech multiblock compared with GregTech's own check, whole and with random blocks broken |
 
 The images in `docs/screenshots` are cropped from its output.
 

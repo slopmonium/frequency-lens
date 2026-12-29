@@ -59,6 +59,8 @@ final class MultiblockShots {
     private static final Logger LOG = LogUtils.getLogger();
 
     private final ShotDirector director;
+    private final GeneratorShots generators;
+    private final CleanroomShots cleanrooms;
     /** The blast furnace's lowest north-west corner; its controller is in the middle of the north side. */
     private BlockPos base;
     private BlockPos controller;
@@ -68,6 +70,12 @@ final class MultiblockShots {
 
     MultiblockShots(ShotDirector director) {
         this.director = director;
+        this.generators = new GeneratorShots(director);
+        this.cleanrooms = new CleanroomShots(director);
+    }
+
+    BlockPos base() {
+        return base;
     }
 
     void plan() {
@@ -251,6 +259,8 @@ final class MultiblockShots {
                                 .filter(ingredient -> ingredient != net.minecraft.world.item.crafting.Ingredient.EMPTY)
                                 .allMatch(ingredient -> java.util.Arrays.stream(ingredient.getItems())
                                         .anyMatch(stack -> !stack.is(Items.BARRIER)))).isPresent());
+        generators.plan(this);
+        cleanrooms.plan(this);
         director.step("multiblock: sweep every multiblock", 500, () -> server(this::sweep));
     }
 
@@ -375,7 +385,7 @@ final class MultiblockShots {
         level.setBlock(base.offset(x, y, z), GTBlocks.COIL_CUPRONICKEL.getDefaultState(), Block.UPDATE_ALL);
     }
 
-    private static void machine(ServerLevel level, BlockPos pos, MachineDefinition definition, Direction front) {
+    static void machine(ServerLevel level, BlockPos pos, MachineDefinition definition, Direction front) {
         level.setBlock(pos, ShotDirector.facing(definition.defaultBlockState(), front), Block.UPDATE_ALL);
     }
 
@@ -605,12 +615,12 @@ final class MultiblockShots {
 
     // ---- helpers ---------------------------------------------------------------------------------
 
-    private static void server(Consumer<ServerLevel> action) {
+    static void server(Consumer<ServerLevel> action) {
         var server = Minecraft.getInstance().getSingleplayerServer();
         server.executeBlocking(() -> action.accept(server.overworld()));
     }
 
-    private static void click(BlockPos pos) {
+    static void click(BlockPos pos) {
         Minecraft mc = Minecraft.getInstance();
         var hit = new net.minecraft.world.phys.BlockHitResult(Vec3.atCenterOf(pos).add(0, 0, -0.5), Direction.NORTH, pos, false);
         LOG.info("[shots] multiblock lens on {}: {}", pos,
@@ -623,7 +633,7 @@ final class MultiblockShots {
                 Math.max(4, (mc.getWindow().getGuiScaledHeight() - 220) / 2) + y};
     }
 
-    private static List<MachineReport.Problem> first(MachineReport report) {
+    static List<MachineReport.Problem> first(MachineReport report) {
         return report.recipes().isEmpty() ? List.of() : report.recipes().get(0).problems();
     }
 
@@ -631,11 +641,11 @@ final class MultiblockShots {
         return !report.recipes().isEmpty() && report.recipes().get(0).title().getString().contains(name);
     }
 
-    private static boolean has(List<MachineReport.Problem> problems, String text) {
+    static boolean has(List<MachineReport.Problem> problems, String text) {
         return problems.stream().anyMatch(problem -> problem.text().getString().contains(text));
     }
 
-    private static String text(List<Component> lines) {
+    static String text(List<Component> lines) {
         return String.join(" | ", lines.stream().map(Component::getString).toList());
     }
 
@@ -649,7 +659,7 @@ final class MultiblockShots {
         }
     }
 
-    private static String describe(StructureReport report) {
+    static String describe(StructureReport report) {
         List<String> fixes = new ArrayList<>();
         for (StructureReport.Fix fix : report.fixes()) {
             if (fixes.size() == 8) {
@@ -666,7 +676,7 @@ final class MultiblockShots {
                 + " notes [" + text(report.notes()) + "]";
     }
 
-    private static boolean log(MachineReport report) {
+    static boolean log(MachineReport report) {
         LOG.info("[shots] report: {} / {} / hint '{}'", report.name().getString(), report.status().getString(),
                 report.hint().getString());
         report.problems().forEach(problem -> LOG.info("[shots]   machine: {}", problem.text().getString()));

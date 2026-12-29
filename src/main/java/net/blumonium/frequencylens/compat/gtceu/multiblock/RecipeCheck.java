@@ -29,6 +29,7 @@ import com.gregtechceu.gtceu.api.recipe.RecipeHelper;
 import com.gregtechceu.gtceu.api.recipe.content.Content;
 import com.gregtechceu.gtceu.api.recipe.ingredient.EnergyStack;
 import com.gregtechceu.gtceu.common.machine.multiblock.electric.AssemblyLineMachine;
+import com.gregtechceu.gtceu.common.machine.multiblock.electric.CleanroomMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.electric.DistillationTowerMachine;
 import com.gregtechceu.gtceu.common.recipe.condition.ResearchCondition;
 import com.gregtechceu.gtceu.config.ConfigHolder;
@@ -46,10 +47,12 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -77,15 +80,21 @@ final class RecipeCheck {
 
     // GregTech keeps the per-machine match test (such as the assembly line's ordering) protected.
     private final Method matchRecipe;
+    private final Field cleanAmount;
 
     RecipeCheck() throws ReflectiveOperationException {
         matchRecipe = RecipeLogic.class.getDeclaredMethod("matchRecipe", GTRecipe.class);
         matchRecipe.setAccessible(true);
+        cleanAmount = CleanroomMachine.class.getDeclaredField("cleanAmount");
+        cleanAmount.setAccessible(true);
     }
 
     MachineResult check(IMultiController controller, Component name) {
         List<Problem> problems = machineProblems(controller);
         ItemStack icon = new ItemStack(controller.self().getBlockState().getBlock());
+        if (controller instanceof CleanroomMachine room) {
+            return cleanroom(room, icon, name, problems);
+        }
         if (!(controller instanceof WorkableMultiblockMachine machine) || machine.getRecipeTypes() == null
                 || machine.getRecipeTypes().length == 0) {
             return problems.isEmpty()
@@ -100,6 +109,10 @@ final class RecipeCheck {
         if (logic.isWorking() && current != null) {
             return message("message.frequencylens.multiblock.running", ChatFormatting.GREEN, name,
                     title(current), (int) (logic.getProgressPercent() * 100));
+        }
+        Problem dynamo = dynamoProblem(machine, current);
+        if (dynamo != null) {
+            problems.add(0, dynamo);
         }
         boolean off = logic.isSuspend() || !logic.isWorkingEnabled();
         if (off) {
@@ -117,7 +130,7 @@ final class RecipeCheck {
             status = reason == null || reason.getString().isBlank()
                     ? Component.translatable("frequencylens.machine.status.paused")
                     : Component.translatable("frequencylens.machine.status.waiting", reason);
-            recipes = List.of(explain(machine, new Candidate(current, machine.getRecipeType(), hatches.all, 1), hatches, true));
+            recipes = List.of(explain(machine, new Candidate(current, machine.getRecipeType(), hatches.all, 1), hatches, true, false));
         } else {
             List<Candidate> candidates = search(machine, hatches);
             status = Component.translatable(off ? "frequencylens.machine.status.off"
@@ -127,7 +140,7 @@ final class RecipeCheck {
                         hatches.all, 0));
                 status = Component.translatable("frequencylens.machine.status.last_recipe");
             }
-            recipes = candidates.stream().map(candidate -> explain(machine, candidate, hatches, false)).toList();
+            recipes = candidates.stream().map(candidate -> explain(machine, candidate, hatches, false, dynamo != null)).toList();
             if (recipes.isEmpty()) {
                 if (!off && !hatches.isEmpty()) {
                     status = Component.translatable("frequencylens.machine.status.no_match");
@@ -135,6 +148,9 @@ final class RecipeCheck {
                 hint = Component.translatable(hatches.isEmpty()
                         ? "frequencylens.machine.hint.empty" : "frequencylens.machine.hint.no_match");
             }
+        }
+        if (dynamo != null && !off) {
+            status = Component.translatable("frequencylens.machine.status.dynamo_full");
         }
         long millis = (System.nanoTime() - start) / 1_000_000L;
         if (millis >= SLOW_MILLIS) {
@@ -178,6 +194,68 @@ final class RecipeCheck {
             }
         }
         return problems;
+    }
+
+    /** A generator stops when its dynamo hatches can't take what it makes in a tick. */
+    @Nullable
+    private static Problem dynamoProblem(WorkableMultiblockMachine machine, @Nullable GTRecipe current) {
+        long makes = current == null ? 0 : current.getOutputEUt().getTotalEU();
+        if (makes <= 0) {
+            if (!machine.getDefinition().isGenerator()) {
+                return null;
+            }
+            // Between recipes, GregTech has scaled none up yet; this is what it scales them to.
+            makes = machine instanceof IOverclockMachine overclock ? Math.max(1, overclock.getOverclockVoltage()) : 1;
+        }
+        long stored = 0;
+        long capacity = 0;
+        for (Object handler : machine.getCapabilitiesFlat(IO.OUT, EURecipeCapability.CAP)) {
+            if (handler instanceof IEnergyContainer container) {
+                stored += container.getEnergyStored();
+                capacity += container.getEnergyCapacity();
+            }
+        }
+        if (capacity == 0 || capacity - stored >= Math.min(makes, capacity)) {
+            return null;
+        }
+        Icon icon = Icon.NONE;
+        for (IMultiPart part : machine.getParts()) {
+            Block block = part.self().getBlockState().getBlock();
+            if (PartNames.isDynamo(block)) {
+                icon = Icon.of(new ItemStack(block));
+                break;
+            }
+        }
+        return new Problem(icon, Component.translatable("frequencylens.machine.problem.dynamo_full", number(stored),
+                number(capacity)));
+    }
+
+    // ---- cleanrooms ------------------------------------------------------------------------------
+
+    /** Cleanrooms have no recipes: once formed they only need power, and time to get clean. */
+    private MachineResult cleanroom(CleanroomMachine room, ItemStack icon, Component name, List<Problem> problems) {
+        int clean;
+        try {
+            clean = cleanAmount.getInt(room);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Could not read how clean a GregTech cleanroom is", e);
+        }
+        // As in CleanroomLogic#consumeEnergy: less when there is only the cleanliness to keep up.
+        int tier = Math.max(GTValues.ULV, Math.min(GTValues.MAX, room.getTier()));
+        long uses = room.isClean() ? Math.max(8, 3 * GTValues.V[tier] / 16) : GTValues.VA[tier];
+        long stored = room.getInputEnergyContainers() == null ? 0 : room.getInputEnergyContainers().getEnergyStored();
+        if (stored < uses) {
+            problems.add(Problem.of(Component.translatable("frequencylens.machine.problem.energy", number(uses), number(stored))));
+        }
+        if (problems.isEmpty()) {
+            return room.isClean()
+                    ? message("message.frequencylens.multiblock.cleanroom.clean", ChatFormatting.GREEN, name, clean)
+                    : message("message.frequencylens.multiblock.cleanroom.cleaning", ChatFormatting.YELLOW, name, clean,
+                    CleanroomMachine.CLEAN_AMOUNT_THRESHOLD);
+        }
+        return MachineResult.report(new MachineReport(icon, name, Component.translatable(room.isClean()
+                ? "frequencylens.machine.status.cleanroom.clean" : "frequencylens.machine.status.cleanroom.dirty", clean,
+                CleanroomMachine.CLEAN_AMOUNT_THRESHOLD), problems, List.of(), Component.empty()));
     }
 
     // ---- finding the closest recipes -------------------------------------------------------------
@@ -261,7 +339,8 @@ final class RecipeCheck {
 
     // ---- explaining one recipe -------------------------------------------------------------------
 
-    private RecipeMatch explain(WorkableMultiblockMachine machine, Candidate candidate, Hatches hatches, boolean started) {
+    private RecipeMatch explain(WorkableMultiblockMachine machine, Candidate candidate, Hatches hatches, boolean started,
+                                boolean dynamoFull) {
         GTRecipe recipe = candidate.recipe;
         List<Problem> problems = new ArrayList<>();
         if (candidate.type != machine.getRecipeType()) {
@@ -272,7 +351,7 @@ final class RecipeCheck {
         power(machine, recipe, problems);
         otherInputs(machine, recipe, started, problems);
         conditions(machine, recipe, problems);
-        if (problems.isEmpty() && !started) {
+        if (problems.isEmpty() && !started && !dynamoFull) { // GregTech's reason would only be the dynamo again
             verdict(machine, recipe, problems);
         }
         return new RecipeMatch(title(recipe), details(recipe), inputs, outputs, problems);

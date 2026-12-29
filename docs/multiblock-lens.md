@@ -2,13 +2,14 @@
 
 [Back to README](../README.md)
 
-*Requires the [StarT fork](https://github.com/StarT-Dev-Team/GTM-StarT-Fork) of GregTech CEu Modern, 1.7 or
-later.*
+*Requires the [StarT fork](https://github.com/StarT-Dev-Team/GTM-StarT-Fork) of GregTech CEu Modern, 1.7.1
+or later.*
 
 Right-click a multiblock's controller, or any hatch of a formed one, to find out why it isn't working.
 
 - [Recipe](#recipe)
 - [Incomplete structures](#incomplete-structures)
+- [Cleanrooms](#cleanrooms)
 - [Machines that aren't running](#machines-that-arent-running)
 - [Limits](#limits)
 
@@ -41,6 +42,24 @@ you've built so far.
 The outlines show while you hold the lens in either hand, and update as you build. They go away once the
 structure forms. To clear them yourself, sneak + right-click the air.
 
+## Cleanrooms
+
+GregTech measures a cleanroom from its controller to the first wall it meets, so one missing block can make
+it expect a very different size. The lens finds the size you are building to and outlines only what is wrong
+with that.
+
+![A cleanroom with five blocks to fix: two missing plascrete blocks, a wrong wall block, plascrete in place of a filter, and a muffler hatch inside](screenshots/multiblock-cleanroom.jpg)
+
+It also reports:
+
+- a room that is too small or too large (5 to 15 blocks each way), or a controller that isn't in the middle
+  of the ceiling
+- machines that aren't allowed inside, such as generators, miners and mufflers
+- a block below the controller that GregTech takes for the floor
+- mixed filters, too many doors, and a missing energy or maintenance hatch
+
+On a formed cleanroom, the lens says how clean it is, and whether it lacks power or maintenance.
+
 ## Machines that aren't running
 
 On a formed multiblock, the lens compares the machine's recipes with what is in its hatches and opens the
@@ -57,6 +76,7 @@ slot to see the amounts.*
 | Outputs | No room, or no output bus or hatch |
 | Power | Voltage too low, not enough energy or steam, and coils too cold |
 | Recipe | Wrong machine mode, missing research or computation, and conditions such as a cleanroom |
+| Generators | A dynamo hatch that is full because nothing takes its power |
 | Machine | Turned off, maintenance problems, a blocked muffler, and a missing or blocked rotor |
 
 If the machine stopped partway through a recipe, the lens shows that recipe and what ran out. If it is
