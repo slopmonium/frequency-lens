@@ -5,6 +5,7 @@ import com.gregtechceu.gtceu.api.machine.MachineDefinition;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
 import com.gregtechceu.gtceu.common.data.GTMachines;
 import com.gregtechceu.gtceu.common.machine.multiblock.steam.LargeBoilerMachine;
+import net.blumonium.frequencylens.compat.gtceu.adapter.GregTech;
 import net.blumonium.frequencylens.multiblock.MachineReport.Icon;
 import net.blumonium.frequencylens.multiblock.MachineReport.Limit;
 import net.blumonium.frequencylens.multiblock.MachineReport.Problem;
@@ -29,7 +30,7 @@ final class BoilerWatch extends RunningWatch {
     BoilerWatch(LargeBoilerMachine boiler, ItemStack icon, Component name) {
         super(boiler, icon, name);
         this.boiler = boiler;
-        steam = new FluidStack(boiler.getProducedFluid(), 1000);
+        steam = new FluidStack(GregTech.adapter().boilerOutput(boiler), 1000);
         outlet = new Fluid(boiler, IO.OUT, held -> held.isFluidEqual(steam));
     }
 

@@ -154,6 +154,14 @@ client-synced `colorStr`.
 `MultiblockInspector` is the boundary: the item, packets and client code know only the reports it returns,
 and the GregTech implementation is loaded only when GregTech is.
 
+**GregTech variants** (`compat/gtceu/adapter/`). `GregTechAdapter` covers what differs between GregTech's variants;
+the rest of `compat/gtceu/multiblock/` uses only what the StarT fork and official GregTech share. `GregTech` picks the
+adapter by the classes the installed GregTech has, not by its version. The only one so far is `StarTAdapter`. With any
+other GregTech the Multiblock Lens stays off, and says so in its tooltip and the log.
+
+To support another variant, implement `GregTechAdapter`, add it to `GregTech.VARIANTS`, and add the variant to the
+[supported versions](development.md#supported-gregtech-versions) that the build checks.
+
 **Structures** (`StructureCheck`). GregTech stops at the first block that doesn't match, so the lens walks
 the pattern itself, using GregTech's own block tests:
 

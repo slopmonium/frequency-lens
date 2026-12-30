@@ -105,8 +105,7 @@ public class MultiblockLensItem extends Item {
         ItemStack stack = player.getItemInHand(hand);
         if (player instanceof ServerPlayer serverPlayer) {
             if (Multiblocks.inspector() == null) {
-                tell(serverPlayer, Component.translatable("message.frequencylens.multiblock.no_gregtech")
-                        .withStyle(ChatFormatting.RED));
+                tell(serverPlayer, Multiblocks.unavailable());
             } else if (player.isShiftKeyDown() && (StructureWatcher.stop(serverPlayer) | MachineWatcher.stop(serverPlayer))) {
                 tell(serverPlayer, Component.translatable("message.frequencylens.multiblock.cleared")
                         .withStyle(ChatFormatting.GRAY));
@@ -121,9 +120,8 @@ public class MultiblockLensItem extends Item {
 
     @Override
     public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
-        if (!Multiblocks.isAvailable()) {
-            tooltip.add(Component.translatable("message.frequencylens.multiblock.no_gregtech")
-                    .withStyle(ChatFormatting.RED));
+        if (Multiblocks.inspector() == null) {
+            tooltip.add(Multiblocks.unavailable());
             return;
         }
         tooltip.add(Component.translatable("item.frequencylens.multiblock_lens.tooltip.structure")

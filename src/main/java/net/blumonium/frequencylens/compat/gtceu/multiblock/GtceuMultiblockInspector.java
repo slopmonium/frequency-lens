@@ -5,6 +5,7 @@ import com.gregtechceu.gtceu.api.machine.MetaMachine;
 import com.gregtechceu.gtceu.api.machine.feature.multiblock.IMultiController;
 import com.gregtechceu.gtceu.api.machine.feature.multiblock.IMultiPart;
 import com.gregtechceu.gtceu.common.machine.owner.MachineOwner;
+import net.blumonium.frequencylens.compat.gtceu.adapter.GregTech;
 import net.blumonium.frequencylens.multiblock.MultiblockInspector;
 import net.blumonium.frequencylens.multiblock.StructureReport;
 import net.minecraft.ChatFormatting;
@@ -30,8 +31,10 @@ public final class GtceuMultiblockInspector implements MultiblockInspector {
         this.recipes = recipes;
     }
 
+    /** Null when there is no adapter for the installed GregTech. */
+    @Nullable
     public static MultiblockInspector create() throws ReflectiveOperationException {
-        return new GtceuMultiblockInspector(new StructureCheck(), new RecipeCheck());
+        return !GregTech.isSupported() ? null : new GtceuMultiblockInspector(new StructureCheck(), new RecipeCheck());
     }
 
     @Nullable

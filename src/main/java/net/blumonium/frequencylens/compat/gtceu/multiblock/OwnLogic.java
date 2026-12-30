@@ -28,7 +28,6 @@ import com.gregtechceu.gtceu.common.machine.multiblock.electric.CentralMonitorMa
 import com.gregtechceu.gtceu.common.machine.multiblock.electric.FluidDrillMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.electric.LargeMinerMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.electric.PowerSubstationMachine;
-import com.gregtechceu.gtceu.common.machine.multiblock.electric.research.AlwaysActiveComputationMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.electric.research.HPCAMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.electric.research.NetworkSwitchMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.FluidHatchPartMachine;
@@ -38,6 +37,8 @@ import com.gregtechceu.gtceu.config.ConfigHolder;
 import com.gregtechceu.gtceu.data.recipe.CustomTags;
 import com.gregtechceu.gtceu.data.recipe.builder.GTRecipeBuilder;
 import com.gregtechceu.gtceu.utils.GTUtil;
+import net.blumonium.frequencylens.compat.gtceu.adapter.GregTech;
+import net.blumonium.frequencylens.compat.gtceu.adapter.GregTechAdapter;
 import net.blumonium.frequencylens.multiblock.MachineReport.Icon;
 import net.blumonium.frequencylens.multiblock.MachineReport.Problem;
 import net.minecraft.core.BlockPos;
@@ -55,6 +56,7 @@ import java.lang.reflect.Field;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalLong;
 import java.util.function.Predicate;
 
 /**
@@ -116,8 +118,9 @@ final class OwnLogic {
         if (controller instanceof HPCAMachine computer) {
             return computer(computer, name);
         }
-        if (controller instanceof AlwaysActiveComputationMachine machine) {
-            return dataMachine(machine, name);
+        OptionalLong always = GregTech.adapter().dataMachineEnergy(controller);
+        if (always.isPresent() && controller instanceof WorkableMultiblockMachine machine) {
+            return dataMachine(machine, always.getAsLong(), name);
         }
         if (controller instanceof CentralMonitorMachine monitor) {
             int tier = Math.max(GTValues.ULV, Math.min(GTValues.MAX, monitor.getTier()));
@@ -276,9 +279,9 @@ final class OwnLogic {
     }
 
     /** Data banks and network switches. */
-    private static State dataMachine(AlwaysActiveComputationMachine machine, Component name) {
+    private static State dataMachine(WorkableMultiblockMachine machine, long uses, Component name) {
         List<Problem> problems = new ArrayList<>();
-        steadyEnergy(machine, withMaintenance(machine, machine.getEnergyUsage()), problems);
+        steadyEnergy(machine, withMaintenance(machine, uses), problems);
         if (!(machine instanceof NetworkSwitchMachine network)) {
             return State.of(true, message("works", name), problems);
         }
@@ -306,7 +309,8 @@ final class OwnLogic {
 
     private State computer(HPCAMachine machine, Component name) {
         List<Problem> problems = new ArrayList<>();
-        steadyEnergy(machine, withMaintenance(machine, machine.getEnergyUsage()), problems);
+        GregTechAdapter.Computer computer = GregTech.adapter().computer(machine);
+        steadyEnergy(machine, withMaintenance(machine, computer.energy()), problems);
         int computation = 0;
         long passive = 0;
         for (IMultiPart part : machine.getParts()) {
@@ -325,11 +329,10 @@ final class OwnLogic {
         if (heat >= HPCA_DAMAGE_TEMPERATURE) {
             problems.add(problem("overheated"));
         }
-        int makes = machine.getMaxCoolingDemand();
-        if (makes > machine.getMaxCoolingAmount()) {
-            problems.add(problem("cooling", makes, machine.getMaxCoolingAmount()));
-        } else if (makes > passive && fluidStored(machine, fluid -> fluid.getFluid().is(CustomTags.HPCA_COOLANTS)) == 0) {
-            problems.add(problem(Icon.of(GTMaterials.PCBCoolant.getFluid(1000)), "coolant", machine.getMaxCoolantDemand()));
+        if (computer.heat() > computer.cooling()) {
+            problems.add(problem("cooling", computer.heat(), computer.cooling()));
+        } else if (computer.heat() > passive && fluidStored(machine, fluid -> fluid.getFluid().is(CustomTags.HPCA_COOLANTS)) == 0) {
+            problems.add(problem(Icon.of(GTMaterials.PCBCoolant.getFluid(1000)), "coolant", computer.coolant()));
         }
         return State.of(!machine.getRecipeLogic().isSuspend(), message("computing", name, RecipeCheck.number(computation)), problems);
     }

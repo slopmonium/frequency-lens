@@ -3,6 +3,7 @@ package net.blumonium.frequencylens.compat.gtceu.multiblock;
 import com.gregtechceu.gtceu.api.block.IMachineBlock;
 import com.gregtechceu.gtceu.api.machine.multiblock.PartAbility;
 import com.gregtechceu.gtceu.api.pattern.predicates.SimplePredicate;
+import net.blumonium.frequencylens.compat.gtceu.adapter.GregTech;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
@@ -18,10 +19,6 @@ import java.util.function.Supplier;
 final class PartNames {
     /** GregTech's kinds of hatch and bus. */
     private static final List<PartAbility> ABILITIES = abilities();
-
-    private static final List<PartAbility> DYNAMOS = List.of(PartAbility.OUTPUT_ENERGY, PartAbility.OUTPUT_ENERGY_2A,
-            PartAbility.OUTPUT_ENERGY_4A, PartAbility.OUTPUT_ENERGY_16A, PartAbility.OUTPUT_LASER,
-            PartAbility.SUBSTATION_OUTPUT_ENERGY);
 
     private PartNames() {
     }
@@ -56,7 +53,7 @@ final class PartNames {
     }
 
     static boolean isDynamo(Block block) {
-        return DYNAMOS.stream().anyMatch(kind -> kind.isApplicable(block));
+        return GregTech.adapter().dynamoHatches().stream().anyMatch(kind -> kind.isApplicable(block));
     }
 
     static boolean isEnergyHatch(Block block) {

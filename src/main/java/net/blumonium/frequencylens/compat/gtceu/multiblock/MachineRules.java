@@ -13,7 +13,6 @@ import com.gregtechceu.gtceu.api.pattern.util.RelativeDirection;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
 import com.gregtechceu.gtceu.api.recipe.RecipeHelper;
 import com.gregtechceu.gtceu.api.recipe.content.Content;
-import com.gregtechceu.gtceu.api.recipe.modifier.ParallelLogic;
 import com.gregtechceu.gtceu.common.capability.EnvironmentalHazardSavedData;
 import com.gregtechceu.gtceu.common.data.GTMaterials;
 import com.gregtechceu.gtceu.common.data.GTMedicalConditions;
@@ -25,6 +24,8 @@ import com.gregtechceu.gtceu.common.machine.multiblock.generator.LargeTurbineMac
 import com.gregtechceu.gtceu.common.machine.multiblock.steam.LargeBoilerMachine;
 import com.gregtechceu.gtceu.config.ConfigHolder;
 import com.gregtechceu.gtceu.data.recipe.builder.GTRecipeBuilder;
+import net.blumonium.frequencylens.compat.gtceu.adapter.GregTech;
+import net.blumonium.frequencylens.compat.gtceu.adapter.GregTechAdapter;
 import net.blumonium.frequencylens.multiblock.MachineReport.Icon;
 import net.blumonium.frequencylens.multiblock.MachineReport.Problem;
 import net.minecraft.core.BlockPos;
@@ -68,7 +69,7 @@ final class MachineRules {
             long uses = Math.max(1, (long) boiler.getMaxTemperature() * boiler.getThrottle()
                     * LargeBoilerMachine.TICKS_PER_STEAM_GENERATION
                     / (ConfigHolder.INSTANCE.machines.largeBoilers.steamPerWater * 100L));
-            FluidStack water = new FluidStack(boiler.getConsumedFluid(), 1000);
+            FluidStack water = new FluidStack(GregTech.adapter().boilerInput(boiler), 1000);
             if (OwnLogic.fluidStored(machine, fluid -> fluid.isFluidEqual(water)) < uses) {
                 problems.add(new Problem(Icon.of(water), PartCheck.text("boiler_water", water.getDisplayName())));
             }
@@ -130,15 +131,14 @@ final class MachineRules {
     @Nullable
     static Problem parallelMinimum(WorkableMultiblockMachine machine, GTRecipe recipe) {
         IParallelHatch hatch = machine.getParallelHatch().orElse(null);
-        if (hatch == null || hatch.getMinimumParallel() <= 1) {
+        int least = hatch == null ? 1 : GregTech.adapter().minimumParallel(hatch);
+        if (least <= 1) {
             return null;
         }
-        var amounts = ParallelLogic.getParallelAmounts(machine, recipe, hatch.getCurrentParallel());
-        int least = hatch.getMinimumParallel();
-        String lacks = amounts.input() < least ? "input" : amounts.tickInput() < least ? "energy"
-                : amounts.output() < least ? "output" : null;
-        return lacks == null ? null : Problem.of(PartCheck.text("parallel_" + lacks, least,
-                Math.min(amounts.input(), Math.min(amounts.tickInput(), amounts.output()))));
+        GregTechAdapter.Parallels amounts = GregTech.adapter().parallels(machine, recipe, hatch.getCurrentParallel());
+        String lacks = amounts.inputs() < least ? "input" : amounts.energy() < least ? "energy"
+                : amounts.outputs() < least ? "output" : null;
+        return lacks == null ? null : Problem.of(PartCheck.text("parallel_" + lacks, least, amounts.least()));
     }
 
     /** Some large machines refuse to work in thick carbon monoxide, which GregTech doesn't mention. */

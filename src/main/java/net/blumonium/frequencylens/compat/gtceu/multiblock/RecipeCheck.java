@@ -21,28 +21,26 @@ import com.gregtechceu.gtceu.api.recipe.ActionResult;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
 import com.gregtechceu.gtceu.api.recipe.GTRecipeType;
 import com.gregtechceu.gtceu.api.recipe.RecipeCondition;
-import com.gregtechceu.gtceu.api.recipe.RecipeFailureReason;
 import com.gregtechceu.gtceu.api.recipe.RecipeHelper;
 import com.gregtechceu.gtceu.api.recipe.content.Content;
 import com.gregtechceu.gtceu.api.recipe.ingredient.EnergyStack;
-import com.gregtechceu.gtceu.common.cover.MachineControllerCover;
 import com.gregtechceu.gtceu.common.data.GTRecipeTypes;
 import com.gregtechceu.gtceu.common.machine.multiblock.electric.AssemblyLineMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.electric.CleanroomMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.electric.DistillationTowerMachine;
-import com.gregtechceu.gtceu.common.machine.multiblock.electric.research.OpticalComputationMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.electric.research.ResearchStationMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.steam.SteamParallelMultiblockMachine;
 import com.gregtechceu.gtceu.common.recipe.condition.ResearchCondition;
-import com.gregtechceu.gtceu.config.ConfigHolder;
 import com.gregtechceu.gtceu.utils.GTUtil;
 import net.blumonium.frequencylens.FrequencyLens;
-import net.blumonium.frequencylens.multiblock.MachineReport;
+import net.blumonium.frequencylens.compat.gtceu.adapter.GregTech;
+import net.blumonium.frequencylens.compat.gtceu.adapter.GregTechAdapter;
 import net.blumonium.frequencylens.multiblock.MachineReport.Icon;
 import net.blumonium.frequencylens.multiblock.MachineReport.Problem;
 import net.blumonium.frequencylens.multiblock.MachineReport.RecipeMatch;
 import net.blumonium.frequencylens.multiblock.MachineReport.Slot;
 import net.blumonium.frequencylens.multiblock.MachineReport.SlotState;
+import net.blumonium.frequencylens.multiblock.MachineReport;
 import net.blumonium.frequencylens.multiblock.MultiblockInspector.MachineResult;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
@@ -126,7 +124,7 @@ final class RecipeCheck {
         boolean off = logic.isSuspend() || !logic.isWorkingEnabled();
         if (off) {
             // GregTech can be set to switch machines off that run out of power, and says so nowhere.
-            problems.add(0, Problem.of(PartCheck.text(started && stallsOnPowerFail(machine) ? "off_power" : "off")));
+            problems.add(0, Problem.of(PartCheck.text(started && GregTech.adapter().stopsOnPowerFail(machine) ? "off_power" : "off")));
         }
 
         long start = System.nanoTime();
@@ -137,7 +135,7 @@ final class RecipeCheck {
         boolean known = !problems.isEmpty();
         if (started) {
             // Its ingredients are used up already; something it needs every tick ran out.
-            Component reason = logic.getWaitingReason();
+            Component reason = GregTech.adapter().waitingReason(logic);
             status = reason == null || reason.getString().isBlank()
                     ? Component.translatable("frequencylens.machine.status.paused")
                     : Component.translatable("frequencylens.machine.status.waiting", reason);
@@ -210,11 +208,6 @@ final class RecipeCheck {
                 new Hatches(machine), false, false, !problems.isEmpty()));
         return MachineResult.report(new MachineReport(icon, name, Component.translatable("frequencylens.machine.status."
                 + (off ? "off" : own.recipe() != null ? "about_to" : "problem")), problems, recipes, Component.empty()));
-    }
-
-    private static boolean stallsOnPowerFail(WorkableMultiblockMachine machine) {
-        return ConfigHolder.INSTANCE.machines.multiblocksStallOnPowerFail || machine.getCoverContainer().getCovers().stream()
-                .anyMatch(cover -> cover instanceof MachineControllerCover switcher && switcher.preventPowerFail());
     }
 
     /** A generator stops when its dynamo hatches can't take what it makes in a tick. */
@@ -299,7 +292,7 @@ final class RecipeCheck {
                     }
                 }
             };
-            type.getLookup().getLookup().getRecipes(false).forEach(consider);
+            GregTech.adapter().recipes(type).forEach(consider);
             for (GTRecipeType.ICustomRecipeLogic custom : type.getCustomRecipeLogicRunners()) {
                 GTRecipe recipe = custom.createCustomRecipe(machine);
                 if (recipe != null) {
@@ -603,10 +596,7 @@ final class RecipeCheck {
 
     private static Component computation(WorkableMultiblockMachine machine, List<Content> contents) {
         long needed = contents.stream().mapToLong(content -> CWURecipeCapability.CAP.of(content.content)).sum();
-        if (machine instanceof OpticalComputationMachine computed && computed.getComputationProvider() != null) {
-            return PartCheck.text("computation", number(needed), number(computed.getComputationProvider().getMaxCWUt()));
-        }
-        return PartCheck.text("computation", number(needed), number(0));
+        return PartCheck.text("computation", number(needed), number(GregTech.adapter().computation(machine)));
     }
 
     private static void conditions(WorkableMultiblockMachine machine, GTRecipe recipe, List<Problem> problems) {
@@ -659,7 +649,7 @@ final class RecipeCheck {
             match = ActionResult.SUCCESS;
         }
         if (!match.isSuccess()) {
-            Component reason = match.reasonComponent();
+            Component reason = GregTech.adapter().reason(match);
             problems.add(Problem.of(reason.getString().isBlank()
                     ? Component.translatable("frequencylens.machine.problem.unknown")
                     : Component.translatable("frequencylens.machine.problem.gregtech", reason)));
@@ -670,10 +660,10 @@ final class RecipeCheck {
             problems.add(parallel);
             return;
         }
-        RecipeFailureReason reason = logic.getFailureReasonMap().get(recipe);
-        if (reason != null && reason.component() != null && !isGeneric(reason.component())) {
-            problems.add(Problem.of(PartCheck.text("gregtech", reason.component())));
-        } else if (reason != null && !machineProblems) { // which would be the reason
+        GregTechAdapter.Refusal refusal = GregTech.adapter().refusal(logic, recipe);
+        if (refusal != null && refusal.reason() != null && !isGeneric(refusal.reason())) {
+            problems.add(Problem.of(PartCheck.text("gregtech", refusal.reason())));
+        } else if (refusal != null && !machineProblems) { // which would be the reason
             problems.add(Problem.of(PartCheck.text(MachineRules.isPolluted(machine) ? "polluted" : "unknown")));
         }
     }

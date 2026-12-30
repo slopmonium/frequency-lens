@@ -14,12 +14,11 @@ import com.gregtechceu.gtceu.api.machine.trait.NotifiableItemStackHandler;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
 import com.gregtechceu.gtceu.api.recipe.content.Content;
 import com.gregtechceu.gtceu.common.data.GTMachines;
-import com.gregtechceu.gtceu.common.data.GTParallelTypes;
-import com.gregtechceu.gtceu.common.data.GTRecipeModifiers;
 import com.gregtechceu.gtceu.common.data.machines.GCYMMachines;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.ItemBusPartMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.ParallelHatchPartMachine;
 import com.gregtechceu.gtceu.utils.GTUtil;
+import net.blumonium.frequencylens.compat.gtceu.adapter.GregTech;
 import net.blumonium.frequencylens.multiblock.MachineReport.Icon;
 import net.blumonium.frequencylens.multiblock.MachineReport.Limit;
 import net.blumonium.frequencylens.multiblock.MachineReport.Problem;
@@ -29,7 +28,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -84,7 +82,7 @@ final class ProcessingWatch extends RunningWatch {
             if (energy.isThere() && energy.last < uses()) {
                 powerless++;
             } else {
-                waitingFor = logic.getWaitingReason();
+                waitingFor = GregTech.adapter().waitingReason(logic);
             }
         } else {
             inARow++;
@@ -105,7 +103,7 @@ final class ProcessingWatch extends RunningWatch {
         boolean lacksItems = share(idle) >= LONG_PAUSES;
         boolean waits = share(waited - powerless) >= NEGLIGIBLE;
         IParallelHatch hatch = machine.getParallelHatch().orElse(null);
-        int parallels = Math.max(1, recipe.parallelsByType.getInt(GTParallelTypes.HATCH));
+        int parallels = GregTech.adapter().hatchParallels(recipe);
 
         if (lacksPower) {
             problems.add(energy.rating < uses() ? new Problem(energyIcon(), text("energy_hatch", power(energy.rating), power(uses())))
@@ -199,8 +197,7 @@ final class ProcessingWatch extends RunningWatch {
             problems.add(new Problem(energyIcon(), text("overclock", power(voltage), power(next),
                     RecipeCheck.voltage(GTUtil.getTierByVoltage(next)))));
         }
-        if (hatch == null && Arrays.asList(machine.getDefinition().getRecipeModifier().modifiers())
-                .contains(GTRecipeModifiers.PARALLEL_HATCH)) {
+        if (hatch == null && GregTech.adapter().usesParallelHatch(machine.getDefinition())) {
             problems.add(new Problem(Icon.NONE, text("add_parallel")));
         }
         if (machine instanceof CoilWorkableElectricMultiblockMachine) {

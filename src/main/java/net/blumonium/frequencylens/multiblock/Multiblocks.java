@@ -1,6 +1,8 @@
 package net.blumonium.frequencylens.multiblock;
 
 import net.blumonium.frequencylens.FrequencyLens;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
 import net.minecraftforge.fml.ModList;
 import org.jetbrains.annotations.Nullable;
 
@@ -13,7 +15,7 @@ public final class Multiblocks {
     private Multiblocks() {
     }
 
-    /** Null when GregTech isn't installed, or its version has a different API. */
+    /** Null when GregTech isn't installed, or isn't a supported one. */
     @Nullable
     public static synchronized MultiblockInspector inspector() {
         if (!initialised) {
@@ -27,6 +29,12 @@ public final class Multiblocks {
             }
         }
         return inspector;
+    }
+
+    /** Why there is no {@link #inspector()}. */
+    public static Component unavailable() {
+        return Component.translatable("message.frequencylens.multiblock." + (isAvailable() ? "unsupported" : "no_gregtech"))
+                .withStyle(ChatFormatting.RED);
     }
 
     public static boolean isAvailable() {

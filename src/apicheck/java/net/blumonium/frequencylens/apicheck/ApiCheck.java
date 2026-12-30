@@ -35,14 +35,17 @@ import java.util.zip.ZipInputStream;
  * would otherwise show up as a NoSuchMethodError in game.
  *
  * <pre>
- * check &lt;mod jar&gt; &lt;GregTech jar or API listing&gt;...
+ * check &lt;mod jar&gt; &lt;GregTech jar it is compiled against&gt; &lt;other GregTech jar or API listing&gt;...
  * dump &lt;GregTech jar&gt; &lt;API listing to write (.txt.gz)&gt;
  * </pre>
  */
 public final class ApiCheck {
     private static final List<String> CHECKED = List.of("com/gregtechceu/", "com/lowdragmc/", "com/tterrag/", "dev/toma/");
-    /** What the mod looks up by name; keep in step with the getDeclared... calls and the mixins. */
+    /** What the mod looks up by name; keep in step with the getDeclared... calls, the mixins and the adapters. */
     private static final List<String> BY_NAME = List.of(
+            "com/gregtechceu/gtceu/api/recipe/RecipeFailureReason",
+            "com/gregtechceu/gtceu/common/data/GTParallelTypes",
+            "com/gregtechceu/gtceu/common/machine/multiblock/electric/research/AlwaysActiveComputationMachine",
             "com/gregtechceu/gtceu/api/machine/trait/RecipeLogic matchRecipe(",
             "com/gregtechceu/gtceu/api/pattern/BlockPattern blockMatches:",
             "com/gregtechceu/gtceu/api/pattern/BlockPattern centerOffset:",
@@ -75,9 +78,10 @@ public final class ApiCheck {
             throw new IllegalArgumentException("See the class comment for the arguments");
         }
         boolean failed = false;
+        Map<String, Api> compiled = read(Path.of(args[2]));
         for (int i = 2; i < args.length; i++) {
             Path version = Path.of(args[i]);
-            Map<String, Set<String>> problems = check(Path.of(args[1]), read(version));
+            Map<String, Set<String>> problems = check(Path.of(args[1]), i == 2 ? compiled : read(version), compiled);
             System.out.println(version.getFileName() + ": " + (problems.isEmpty() ? "everything the mod uses exists"
                     : problems.size() + " missing or changed"));
             problems.forEach((what, where) -> System.out.println("  " + what + "\n    used at " + String.join(", ", where)));
@@ -166,19 +170,19 @@ public final class ApiCheck {
 
     // ---- checking the mod against it ---------------------------------------------------------------
 
-    private static Map<String, Set<String>> check(Path mod, Map<String, Api> classes) throws IOException {
+    private static Map<String, Set<String>> check(Path mod, Map<String, Api> classes, Map<String, Api> compiled) throws IOException {
         Map<String, Set<String>> problems = new TreeMap<>();
         for (String wanted : BY_NAME) {
             String[] parts = wanted.split(" ");
             Api api = classes.get(parts[0]);
-            if (api == null || api.members.keySet().stream().noneMatch(member -> member.startsWith(parts[1]))) {
-                problems.put(wanted, Set.of("a lookup by name"));
+            if (api == null || parts.length > 1 && api.members.keySet().stream().noneMatch(member -> member.startsWith(parts[1]))) {
+                problems.put(wanted, new TreeSet<>(Set.of("a lookup by name")));
             }
         }
         try (ZipInputStream zip = new ZipInputStream(Files.newInputStream(mod))) {
             for (ZipEntry entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry()) {
                 if (entry.getName().endsWith(".class")) {
-                    new ClassReader(zip.readAllBytes()).accept(new Uses(classes, problems,
+                    new ClassReader(zip.readAllBytes()).accept(new Uses(classes, compiled, problems,
                             entry.getName().replaceAll(".*/|\\.class$", "")), 0);
                 }
             }
@@ -193,13 +197,15 @@ public final class ApiCheck {
     /** Collects what one of the mod's classes uses that isn't there. */
     private static final class Uses extends ClassVisitor {
         private final Map<String, Api> classes;
+        private final Map<String, Api> compiled;
         private final Map<String, Set<String>> problems;
         private final String self;
         private int line;
 
-        private Uses(Map<String, Api> classes, Map<String, Set<String>> problems, String self) {
+        private Uses(Map<String, Api> classes, Map<String, Api> compiled, Map<String, Set<String>> problems, String self) {
             super(Opcodes.ASM9);
             this.classes = classes;
+            this.compiled = compiled;
             this.problems = problems;
             this.self = self;
         }
@@ -233,8 +239,9 @@ public final class ApiCheck {
                 problem(owner);
                 return;
             }
-            int access = find(owner, member);
-            if (access == MISSING) {
+            int access = find(classes, owner, member);
+            // It can't come from Minecraft if GregTech has it in the version the mod is compiled against.
+            if (access == MISSING || access == OUTSIDE && find(compiled, owner, member) >= 0) {
                 problem(owner + " " + member);
             } else if (access != OUTSIDE && ((access & Opcodes.ACC_STATIC) != 0) != isStatic) {
                 problem(owner + " " + member + (isStatic ? " is no longer static" : " is static"));
@@ -247,7 +254,7 @@ public final class ApiCheck {
         /** May be inherited from Minecraft or Forge, which are the same for every GregTech version. */
         private static final int OUTSIDE = -2;
 
-        private int find(String owner, String member) {
+        private static int find(Map<String, Api> classes, String owner, String member) {
             Api api = classes.get(owner);
             if (api == null) {
                 return owner.equals("java/lang/Object") ? MISSING : OUTSIDE;
@@ -258,7 +265,7 @@ public final class ApiCheck {
             }
             int result = MISSING;
             for (String parent : api.parents) {
-                int inherited = find(parent, member);
+                int inherited = find(classes, parent, member);
                 if (inherited >= 0) {
                     return inherited;
                 }

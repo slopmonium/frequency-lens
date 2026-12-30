@@ -80,13 +80,14 @@ public final class FrequencyLens {
         event.enqueueWork(() -> {
             LensNetwork.register();
             Sources.init();
+            Multiblocks.inspector(); // logs whether this GregTech is supported
         });
     }
 
     private void addCreativeTabItems(BuildCreativeModeTabContentsEvent event) {
         if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
             event.accept(FREQUENCY_LENS);
-            if (Multiblocks.isAvailable()) {
+            if (Multiblocks.inspector() != null) {
                 event.accept(MULTIBLOCK_LENS);
             }
         }
