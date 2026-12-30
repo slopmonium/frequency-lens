@@ -5,10 +5,12 @@ import com.gregtechceu.gtceu.api.machine.MetaMachine;
 import com.gregtechceu.gtceu.api.machine.feature.multiblock.IMaintenanceMachine;
 import com.gregtechceu.gtceu.api.machine.feature.multiblock.IMultiController;
 import com.gregtechceu.gtceu.api.machine.multiblock.WorkableMultiblockMachine;
+import com.gregtechceu.gtceu.api.machine.trait.RecipeLogic;
 import com.gregtechceu.gtceu.common.data.GTBlocks;
 import com.gregtechceu.gtceu.common.data.GTMachines;
 import com.gregtechceu.gtceu.common.data.GTMaterials;
 import com.gregtechceu.gtceu.common.data.machines.GTMultiMachines;
+import com.gregtechceu.gtceu.common.machine.multiblock.generator.LargeCombustionEngineMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.EnergyHatchPartMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.FluidHatchPartMachine;
 import com.mojang.logging.LogUtils;
@@ -25,6 +27,7 @@ import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 import org.slf4j.Logger;
 
+import java.lang.reflect.Field;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -36,6 +39,8 @@ final class GeneratorShots {
     /** The engine's lowest north-west corner; its controller is in the middle of the north side. */
     private BlockPos corner;
     private BlockPos controller;
+
+    private volatile boolean outOfLubricant;
 
     GeneratorShots(ShotDirector director) {
         this.director = director;
@@ -69,8 +74,12 @@ final class GeneratorShots {
                 GeneratorShots::dynamoFull);
         director.step("generator: close the screen", 200, () -> mc.setScreen(null));
         director.step("generator: let it run again", 2000, () -> MultiblockShots.server(level -> stored(level, 0)));
-        report("a running generator that is out of lubricant", level -> tanks(level, GTMaterials.Diesel.getFluid(8000),
-                        GTMaterials.Diesel.getFluid(8000)), 200,
+        // A run only takes 0.8 s, so the click has to follow right after one starts.
+        director.waitUntil("generator: run out of lubricant", 0, () -> {
+            MultiblockShots.server(this::runOutOfLubricant);
+            return outOfLubricant;
+        });
+        click("a running generator that is out of lubricant", 0,
                 report -> report.status().getString().startsWith("Running") && noLubricant(report));
         report("a generator that stopped without lubricant", level -> stored(level, 0), 5000,
                 report -> report.status().getString().startsWith("Idle") && noLubricant(report)
@@ -98,10 +107,32 @@ final class GeneratorShots {
                 && MultiblockShots.has(report.problems(), "The dynamo hatch is full") && !report.problems().get(0).icon().isEmpty();
     }
 
+    private void runOutOfLubricant(ServerLevel level) {
+        RecipeLogic logic = ((WorkableMultiblockMachine) machine(level)).getRecipeLogic();
+        if (outOfLubricant || !logic.isWorking() || logic.getProgress() > 1) {
+            return;
+        }
+        tanks(level, GTMaterials.Diesel.getFluid(8000), GTMaterials.Diesel.getFluid(8000));
+        try {
+            // The engine looks for lubricant every 72 ticks: not during this run.
+            Field timer = LargeCombustionEngineMachine.class.getDeclaredField("runningTimer");
+            timer.setAccessible(true);
+            timer.setInt(machine(level), 1);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+        outOfLubricant = true;
+    }
+
     private void report(String name, Consumer<ServerLevel> change, long wait, Predicate<MachineReport> expected) {
         Minecraft mc = Minecraft.getInstance();
         director.step("generator: close the screen", 200, () -> mc.setScreen(null));
         director.step("generator: set up " + name, 300, () -> MultiblockShots.server(change));
+        click(name, wait, expected);
+    }
+
+    private void click(String name, long wait, Predicate<MachineReport> expected) {
+        Minecraft mc = Minecraft.getInstance();
         director.step("generator: click", wait, () -> MultiblockShots.click(controller));
         boolean[] logged = {false};
         director.check("report on " + name, 8000, () -> {
