@@ -151,7 +151,7 @@ final class GeneratorWatch extends RunningWatch {
         double sent = Math.max(0, (double) (made - dynamo.change()) / Math.max(1, ticks));
 
         // What each step allows; more than rated when it keeps up.
-        boolean fills = dynamo.change() > dynamo.rating && dynamo.peakAfter > dynamo.peakBefore && sent < makes * FALLS_SHORT;
+        boolean fills = dynamo.change() > dynamo.amp + makes && dynamo.peakAfter > dynamo.peakBefore && sent < makes * FALLS_SHORT;
         boolean stuck = dynamo.isThere() && (share(blocked) >= NEGLIGIBLE || fills);
         boolean smallDynamo = dynamo.isThere() && dynamo.rating < rated;
         double taken = stuck && !(smallDynamo && sent >= dynamo.rating * 0.9) ? sent : Double.MAX_VALUE;
@@ -272,21 +272,10 @@ final class GeneratorWatch extends RunningWatch {
 
     private Problem smallHatch() {
         long batch = batches() * fuel.amount();
-        MachineDefinition better = hatchFor(batch);
+        MachineDefinition better = hatchFor(GTMachines.FLUID_IMPORT_HATCH, batch);
         Object[] args = {fuel.name(), fuel.describeAmount(batch), fuel.describeAmount(tank.capacity),
                 better == null ? "" : name(better)};
         return new Problem(inputHatch(), text(better == null ? "input_hatches" : "input_hatch", args));
-    }
-
-    @Nullable
-    private static MachineDefinition hatchFor(long amount) {
-        for (int tier = 0; tier < GTMachines.FLUID_IMPORT_HATCH.length; tier++) {
-            if (GTMachines.FLUID_IMPORT_HATCH[tier] != null
-                    && FluidHatchPartMachine.getTankCapacity(FluidHatchPartMachine.INITIAL_TANK_CAPACITY_1X, tier) >= amount) {
-                return GTMachines.FLUID_IMPORT_HATCH[tier];
-            }
-        }
-        return null;
     }
 
     /** The hatch with the fuel in it, or else the first one. */
@@ -340,7 +329,9 @@ final class GeneratorWatch extends RunningWatch {
             if (better == null) {
                 problems.add(new Problem(icon, text("rotor_best_holder", rotor.getRotorPower())));
             } else {
-                problems.add(new Problem(icon, text("rotor", name(better), rotor.getRotorPower())));
+                // GregTech never goes below 100% efficiency, so a wasteful rotor may gain nothing from a better holder.
+                boolean saves = rotor.getRotorEfficiency() * (rotor.getHolderEfficiency() + 10) / 100 > rotor.getTotalEfficiency();
+                problems.add(new Problem(icon, text(saves ? "rotor" : "rotor_no_saving", name(better), rotor.getRotorPower())));
                 next(rated * 2, 2, problems);
             }
             return SlotState.MISSING;
@@ -372,7 +363,7 @@ final class GeneratorWatch extends RunningWatch {
             problems.add(new Problem(dynamoIcon(), text("next_dynamo", power(dynamo.rating), dynamoFor(output))));
         }
         if (fuel != null && !tank.fromNetwork && tank.capacity > 0 && tank.capacity < batches() * times * fuel.amount()) {
-            MachineDefinition better = hatchFor(batches() * times * fuel.amount());
+            MachineDefinition better = hatchFor(GTMachines.FLUID_IMPORT_HATCH, batches() * times * fuel.amount());
             problems.add(new Problem(inputHatch(), better == null ? text("next_input_hatches")
                     : text("next_input_hatch", fuel.describeAmount(batches() * times * fuel.amount()), name(better))));
         }

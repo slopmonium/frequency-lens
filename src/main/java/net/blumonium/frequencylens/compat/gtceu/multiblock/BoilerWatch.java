@@ -1,7 +1,9 @@
 package net.blumonium.frequencylens.compat.gtceu.multiblock;
 
 import com.gregtechceu.gtceu.api.capability.recipe.IO;
+import com.gregtechceu.gtceu.api.machine.MachineDefinition;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
+import com.gregtechceu.gtceu.common.data.GTMachines;
 import com.gregtechceu.gtceu.common.machine.multiblock.steam.LargeBoilerMachine;
 import net.blumonium.frequencylens.multiblock.MachineReport.Icon;
 import net.blumonium.frequencylens.multiblock.MachineReport.Limit;
@@ -47,7 +49,15 @@ final class BoilerWatch extends RunningWatch {
         boolean pauses = share(idle + waited) >= NEGLIGIBLE;
         boolean cold = hot < 1 - NEGLIGIBLE;
         boolean stuck = share(full) >= NEGLIGIBLE;
-        if (stuck) {
+        // GregTech makes the steam of five ticks at once.
+        long batch = (long) hottest * boiler.getThrottle() * LargeBoilerMachine.TICKS_PER_STEAM_GENERATION / 100;
+        long room = room(boiler, IO.OUT, held -> held.isFluidEqual(steam));
+        boolean small = room < batch;
+        if (small) {
+            MachineDefinition better = hatchFor(GTMachines.FLUID_EXPORT_HATCH, batch);
+            problems.add(new Problem(Icon.of(steam), text(better == null ? "steam_hatches" : "steam_hatch", RecipeCheck.number(batch),
+                    RecipeCheck.number(room), better == null ? "" : name(better))));
+        } else if (stuck) {
             problems.add(new Problem(Icon.of(steam), text("steam_full")));
         }
         if (pauses) {
@@ -65,8 +75,8 @@ final class BoilerWatch extends RunningWatch {
         limits.add(limit(icon(), "heat", percent(hot), cold ? SlotState.MISSING : SlotState.OK));
         limits.add(limit(icon(), "throttle", percent(boiler.getThrottle() / 100.0),
                 boiler.getThrottle() < 100 ? SlotState.MISSING : SlotState.OK));
-        limits.add(limit(Icon.of(steam), "steam", Component.translatable(stuck ? "frequencylens.machine.full"
-                : "frequencylens.machine.keeps_up"), stuck ? SlotState.MISSING : SlotState.OK));
+        limits.add(limit(Icon.of(steam), "steam", small ? Component.literal(rate((double) room / LargeBoilerMachine.TICKS_PER_STEAM_GENERATION) + " mB/t") : Component.translatable(stuck ? "frequencylens.machine.full"
+                : "frequencylens.machine.keeps_up"), stuck || small ? SlotState.MISSING : SlotState.OK));
         return Component.translatable("frequencylens.machine.status.steam",
                 RecipeCheck.number(Math.round((double) made / Math.max(1, ticks))), RecipeCheck.number(hottest));
     }

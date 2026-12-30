@@ -107,12 +107,16 @@ gets the report above instead, with what it is waiting for. Sneak + right-click 
 | All generators | Too little fuel, input hatches that run dry between deliveries, a small dynamo hatch, and nothing using the power |
 | Large turbines | The rotor holder's tier, the rotor's power, a rotor still speeding up, and input hatches too small for one full batch of fuel |
 | Combustion engines | No oxygen, too little of it, or a dynamo hatch too small to use it |
-| Large boilers | Heat, throttle, gaps in the fuel, and full output hatches |
+| Large boilers | Heat, throttle, gaps in the fuel, full output hatches, and output hatches too small for the steam made in one go |
 | Other machines | Pauses for ingredients, room or power; the energy hatches' voltage; and how many recipes run at once |
 
 Energy hatches with 4 or 16 amps count in full for how far a machine overclocks and how many recipes it runs at
 once. As in GregTech, they don't raise the voltage of the recipes it can run: a 4A IV hatch overclocks IV recipes
 to LuV, but can't start a LuV recipe.
+
+When a machine does fewer recipes at once than its parallel control hatch allows, the lens says whether power, the
+ingredients or the size of a hatch or bus is why. It also points out a parallel control hatch that is set below what
+it can do, or that a higher tier would beat.
 
 A tank that is slowly running dry is reported too, with the time left. For turbines, the lens also names
 what would hold them back after a better rotor holder.

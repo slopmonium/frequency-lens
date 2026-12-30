@@ -14,6 +14,7 @@ import com.gregtechceu.gtceu.api.machine.feature.multiblock.IMaintenanceMachine;
 import com.gregtechceu.gtceu.api.machine.feature.multiblock.IMultiController;
 import com.gregtechceu.gtceu.api.machine.feature.multiblock.IMultiPart;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
+import com.gregtechceu.gtceu.api.recipe.GTRecipeType;
 import com.gregtechceu.gtceu.api.registry.GTRegistries;
 import com.gregtechceu.gtceu.common.data.GCYMBlocks;
 import com.gregtechceu.gtceu.common.data.GTItems;
@@ -24,13 +25,16 @@ import com.gregtechceu.gtceu.common.item.TurbineRotorBehaviour;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.EnergyHatchPartMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.FluidHatchPartMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.ItemBusPartMachine;
+import com.gregtechceu.gtceu.common.machine.multiblock.part.ParallelHatchPartMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.RotorHolderPartMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.steam.LargeBoilerMachine;
+import com.gregtechceu.gtceu.data.recipe.builder.GTRecipeBuilder;
 import com.mojang.logging.LogUtils;
 import net.blumonium.frequencylens.client.multiblock.MachineReportScreen;
 import net.blumonium.frequencylens.multiblock.MachineReport;
 import net.blumonium.frequencylens.multiblock.MultiblockInspector;
 import net.blumonium.frequencylens.multiblock.Multiblocks;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
@@ -65,6 +69,10 @@ final class BottleneckShots {
 
     private static final Item IV_ITEM = Items.HEART_OF_THE_SEA;
     private static final Item LUV_ITEM = Items.DRAGON_EGG;
+    private static final Item BULKY_IN = Items.RABBIT_FOOT;
+    private static final Item BULKY_OUT = Items.SHULKER_SHELL;
+    private static final Item WET_IN = Items.PHANTOM_MEMBRANE;
+    private static final Item WET_OUT = Items.ECHO_SHARD;
 
     private final ShotDirector director;
     private final List<Rig> rigs = new ArrayList<>();
@@ -251,6 +259,47 @@ final class BottleneckShots {
         rig("a turbine on a 4A dynamo hatch", steam, says("EV Rotor Holder").and(makes(1331, 1331)).and(allows("Dynamo hatch", "8,192 EU/t")),
                 rig -> rig.hold(3).input(() -> GTMachines.FLUID_IMPORT_HATCH[4]).dynamo(() -> GTMachines.ENERGY_OUTPUT_HATCH_4A[4])
                         .each(() -> { rig.fluid(GTMaterials.Steam.getFluid(1 << 20)); rig.drain(Long.MAX_VALUE); }));
+        rig("a turbine on a 16A dynamo hatch", steam, says("EV Rotor Holder").and(makes(1331, 1331)).and(allows("Dynamo hatch", "131,072 EU/t")),
+                rig -> rig.hold(3).input(() -> GTMachines.FLUID_IMPORT_HATCH[4]).dynamo(() -> GTMachines.ENERGY_OUTPUT_HATCH_16A[5])
+                        .each(() -> { rig.fluid(GTMaterials.Steam.getFluid(1 << 20)); rig.drain(Long.MAX_VALUE); }));
+        rig("a turbine on a 16A dynamo hatch nothing is connected to", steam, says("Nothing takes power"),
+                rig -> rig.hold(3).input(() -> GTMachines.FLUID_IMPORT_HATCH[4]).dynamo(() -> GTMachines.ENERGY_OUTPUT_HATCH_16A[6])
+                        .each(() -> rig.fluid(GTMaterials.Steam.getFluid(1 << 20))));
+        rig("a turbine on a 4A dynamo hatch that is too small", steam,
+                says("sends out 8,192 EU/t at most, and the machine could make 10,649 EU/t. Use IV Dynamo Hatch"),
+                rig -> rig.hold(6).input(() -> GTMachines.FLUID_IMPORT_HATCH[8]).dynamo(() -> GTMachines.ENERGY_OUTPUT_HATCH_4A[4])
+                        .each(() -> { rig.fluid(GTMaterials.Steam.getFluid(1 << 20)); rig.drain(8192); }));
+        rig("a turbine on a 16A dynamo hatch that is too small", steam,
+                says("sends out 32,768 EU/t at most, and the machine could make 42,598 EU/t. Use LuV Dynamo Hatch"),
+                rig -> rig.hold(8).input(() -> GTMachines.FLUID_IMPORT_HATCH[8]).dynamo(() -> GTMachines.ENERGY_OUTPUT_HATCH_16A[4])
+                        .each(() -> { rig.fluid(GTMaterials.Steam.getFluid(1 << 20)); rig.drain(32768); }));
+        rig("an engine with oxygen on a 16A dynamo hatch", engine, says("this is the most one engine makes").and(makes(6144, 6144))
+                        .and(allows("Dynamo hatch", "32,768 EU/t")),
+                rig -> rig.input(() -> GTMachines.FLUID_IMPORT_HATCH_4X[4]).dynamo(() -> GTMachines.ENERGY_OUTPUT_HATCH_16A[4])
+                        .each(() -> { rig.engine(GTMaterials.Oxygen.getFluid(1), 1); rig.drain(Long.MAX_VALUE); }));
+
+        // The other hatches that come in tiers.
+        rig("a machine with a small parallel control hatch", mill, says("Master Parallel Control Hatch does up to 16"),
+                rig -> rig.power(5).each(() -> { rig.ingots(64); rig.charge(Long.MAX_VALUE); rig.empty(); }));
+        rig("a machine with a parallel control hatch set low", mill, says("is set to 2 recipes at once, and can do 4"),
+                rig -> rig.power(5).each(() -> { rig.parallel(2); rig.ingots(64); rig.charge(Long.MAX_VALUE); rig.empty(); }));
+        rig("a machine with a small input bus", mill, says("of 4 recipes at once: the input buses only hold enough Rabbit's Foot for 2"),
+                rig -> rig.power(5).input(() -> GTMachines.ITEM_IMPORT_BUS[1])
+                        .each(() -> { rig.fill(new ItemStack(BULKY_IN, 64)); rig.charge(Long.MAX_VALUE); rig.empty(); }));
+        rig("a machine with a small output bus", mill, says("of 4 recipes at once: the output buses only have room for the products of 2"),
+                rig -> rig.power(5).output(() -> GTMachines.ITEM_EXPORT_BUS[1])
+                        .each(() -> { rig.items(new ItemStack(BULKY_OUT, 64)); rig.charge(Long.MAX_VALUE); rig.empty(); }));
+        rig("a machine with a small input hatch", "large_chemical_bath",
+                says("of 4 recipes at once: the input hatch only holds enough Water for 1").and(says("Use HV Input Hatch")),
+                rig -> rig.power(5).input(() -> GTMachines.FLUID_IMPORT_HATCH[1])
+                        .each(() -> { rig.items(new ItemStack(WET_IN, 64)); rig.fluid(new FluidStack(water, 1 << 20)); rig.charge(Long.MAX_VALUE); rig.empty(); }));
+        rig("a machine with a small output hatch", "large_chemical_bath",
+                says("of 4 recipes at once: the output hatch only has room for the Water of 1").and(says("Use HV Output Hatch")),
+                rig -> rig.power(5).output(() -> GTMachines.FLUID_EXPORT_HATCH[1])
+                        .each(() -> { rig.items(new ItemStack(WET_OUT, 64)); rig.charge(Long.MAX_VALUE); rig.empty(); }));
+        rig("a boiler with a small output hatch", "tungstensteel_large_boiler", says("the output hatch is too small").and(says("Use MV Output Hatch")),
+                rig -> rig.hot().output(() -> GTMachines.FLUID_EXPORT_HATCH[1])
+                        .each(() -> { rig.fluid(new FluidStack(water, 1 << 20)); rig.items(new ItemStack(Items.COAL, 64)); rig.empty(); }));
         rig("an engine with oxygen on a 4A dynamo hatch", engine, says("this is the most one engine makes").and(makes(6144, 6144))
                         .and(allows("Dynamo hatch", "8,192 EU/t")),
                 rig -> rig.input(() -> GTMachines.FLUID_IMPORT_HATCH_4X[4]).dynamo(() -> GTMachines.ENERGY_OUTPUT_HATCH_4A[4])
@@ -258,7 +307,9 @@ final class BottleneckShots {
     }
 
     private static Predicate<MachineReport> says(String text) {
-        return report -> MultiblockShots.has(report.problems(), text);
+        // GregTech colours the tiers in its names.
+        return report -> report.problems().stream()
+                .anyMatch(problem -> ChatFormatting.stripFormatting(problem.text().getString()).contains(text));
     }
 
     private static Predicate<MachineReport> uses(long power, long of) {
@@ -270,17 +321,29 @@ final class BottleneckShots {
                 && limit.value().getString().equals(value));
     }
 
-    /** GregTech has no simple recipes of these tiers for a machine that is easy to build. */
+    /** Recipes GregTech has nothing simple like, for machines that are easy to build. */
     private static void addRecipes(ServerLevel level) {
         List<Recipe<?>> recipes = new ArrayList<>(level.getRecipeManager().getRecipes());
-        for (Item item : List.of(IV_ITEM, LUV_ITEM)) {
-            GTRecipe recipe = GTRecipeTypes.MACERATOR_RECIPES.recipeBuilder(new ResourceLocation("frequencylens_shots",
-                            item == IV_ITEM ? "iv" : "luv")).inputItems(new ItemStack(item)).outputItems(new ItemStack(Items.FLINT))
-                    .EUt(GTValues.VA[item == IV_ITEM ? GTValues.IV : GTValues.LuV]).duration(100).buildRawRecipe();
-            GTRecipeTypes.MACERATOR_RECIPES.getLookup().addRecipe(recipe);
-            recipes.add(recipe);
-        }
+        FluidStack water = new FluidStack(Fluids.WATER, 10_000);
+        ItemStack flint = new ItemStack(Items.FLINT);
+        add(recipes, "iv", GTRecipeTypes.MACERATOR_RECIPES, GTValues.IV, new ItemStack(IV_ITEM), builder -> builder.outputItems(flint));
+        add(recipes, "luv", GTRecipeTypes.MACERATOR_RECIPES, GTValues.LuV, new ItemStack(LUV_ITEM), builder -> builder.outputItems(flint));
+        add(recipes, "bulky_in", GTRecipeTypes.MACERATOR_RECIPES, GTValues.LV, new ItemStack(BULKY_IN, 128), builder -> builder.outputItems(flint));
+        add(recipes, "bulky_out", GTRecipeTypes.MACERATOR_RECIPES, GTValues.LV, new ItemStack(BULKY_OUT),
+                builder -> builder.outputItems(new ItemStack(Items.FLINT, 128)));
+        add(recipes, "wet_in", GTRecipeTypes.CHEMICAL_BATH_RECIPES, GTValues.LV, new ItemStack(WET_IN),
+                builder -> builder.inputFluids(water).outputItems(flint));
+        add(recipes, "wet_out", GTRecipeTypes.CHEMICAL_BATH_RECIPES, GTValues.LV, new ItemStack(WET_OUT), builder -> builder.outputFluids(water));
         level.getRecipeManager().replaceRecipes(recipes);
+    }
+
+    private static void add(List<Recipe<?>> recipes, String name, GTRecipeType type, int tier, ItemStack input, Consumer<GTRecipeBuilder> rest) {
+        GTRecipeBuilder builder = type.recipeBuilder(new ResourceLocation("frequencylens_shots", name)).inputItems(input)
+                .EUt(GTValues.VA[tier]).duration(100);
+        rest.accept(builder);
+        GTRecipe recipe = builder.buildRawRecipe();
+        type.getLookup().addRecipe(recipe);
+        recipes.add(recipe);
     }
 
     private static Predicate<MachineReport> status(String text) {
@@ -313,6 +376,7 @@ final class BottleneckShots {
         private Supplier<MachineDefinition> energy;
         private Supplier<FluidStack> first = () -> FluidStack.EMPTY;
         private Supplier<MachineDefinition> input;
+        private Supplier<MachineDefinition> output;
         private Supplier<MachineDefinition> dynamo;
         private Runnable each = () -> { };
 
@@ -385,6 +449,11 @@ final class BottleneckShots {
             return this;
         }
 
+        Rig output(Supplier<MachineDefinition> hatch) {
+            output = hatch;
+            return this;
+        }
+
         Rig dynamo(Supplier<MachineDefinition> hatch) {
             dynamo = hatch;
             return this;
@@ -418,8 +487,12 @@ final class BottleneckShots {
                             hatch.setMaintenanceProblems(IMaintenanceMachine.NO_PROBLEMS);
                         } else if (part instanceof RotorHolderPartMachine) {
                             replace(part, GTMachines.ROTOR_HOLDER[holder]);
-                        } else if (part instanceof FluidHatchPartMachine hatch && input != null && hatch.tank.getHandlerIO() == IO.IN) {
-                            replace(part, input.get());
+                        } else if (part instanceof FluidHatchPartMachine hatch
+                                && (hatch.tank.getHandlerIO() == IO.IN ? input : output) != null) {
+                            replace(part, (hatch.tank.getHandlerIO() == IO.IN ? input : output).get());
+                        } else if (part instanceof ItemBusPartMachine bus && definition.equals("large_maceration_tower")
+                                && (bus.getInventory().getHandlerIO() == IO.IN ? input : output) != null) {
+                            replace(part, (bus.getInventory().getHandlerIO() == IO.IN ? input : output).get());
                         } else if (part instanceof EnergyHatchPartMachine && dynamo != null) {
                             replace(part, dynamo.get());
                         } else if (part instanceof EnergyHatchPartMachine && energy != null) {
@@ -469,7 +542,8 @@ final class BottleneckShots {
                     var temperature = LargeBoilerMachine.class.getDeclaredField("currentTemperature");
                     temperature.setAccessible(true);
                     // GregTech only starts making steam while it still warms up.
-                    temperature.setInt(MetaMachine.getMachine(level, at), 780);
+                    LargeBoilerMachine boiler = (LargeBoilerMachine) MetaMachine.getMachine(level, at);
+                    temperature.setInt(boiler, boiler.getMaxTemperature() - 20);
                 } catch (ReflectiveOperationException e) {
                     throw new IllegalStateException(e);
                 }
@@ -553,6 +627,23 @@ final class BottleneckShots {
             for (ItemBusPartMachine bus : parts(ItemBusPartMachine.class)) {
                 if (bus.getInventory().getHandlerIO() == IO.IN) {
                     bus.getInventory().setStackInSlot(0, stack.copy());
+                }
+            }
+        }
+
+        /** Every slot of the input buses. */
+        void fill(ItemStack stack) {
+            for (ItemBusPartMachine bus : parts(ItemBusPartMachine.class)) {
+                for (int slot = 0; slot < bus.getInventory().getSlots() && bus.getInventory().getHandlerIO() == IO.IN; slot++) {
+                    bus.getInventory().setStackInSlot(slot, stack.copy());
+                }
+            }
+        }
+
+        void parallel(int count) {
+            for (ParallelHatchPartMachine hatch : parts(ParallelHatchPartMachine.class)) {
+                if (hatch.getCurrentParallel() != count) {
+                    hatch.setCurrentParallel(count);
                 }
             }
         }

@@ -9,13 +9,15 @@ import com.gregtechceu.gtceu.api.machine.multiblock.WorkableMultiblockMachine;
 import com.gregtechceu.gtceu.api.machine.trait.NotifiableFluidTank;
 import com.gregtechceu.gtceu.api.machine.trait.RecipeLogic;
 import com.gregtechceu.gtceu.api.recipe.GTRecipe;
+import com.gregtechceu.gtceu.api.transfer.fluid.CustomFluidTank;
+import com.gregtechceu.gtceu.common.machine.multiblock.part.FluidHatchPartMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.steam.LargeBoilerMachine;
-import net.blumonium.frequencylens.multiblock.MachineReport;
 import net.blumonium.frequencylens.multiblock.MachineReport.Icon;
 import net.blumonium.frequencylens.multiblock.MachineReport.Limit;
 import net.blumonium.frequencylens.multiblock.MachineReport.Problem;
 import net.blumonium.frequencylens.multiblock.MachineReport.RecipeMatch;
 import net.blumonium.frequencylens.multiblock.MachineReport.SlotState;
+import net.blumonium.frequencylens.multiblock.MachineReport;
 import net.blumonium.frequencylens.multiblock.MultiblockInspector.Observation;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
@@ -172,6 +174,34 @@ abstract class RunningWatch implements Observation {
                 : Component.translatable("frequencylens.machine.minutes", Math.round(seconds / 60.0));
     }
 
+    /** The most of a fluid that fits in the empty hatches. {@link Long#MAX_VALUE} when they have no such limit. */
+    static long room(WorkableMultiblockMachine machine, IO io, Predicate<FluidStack> fluid) {
+        long room = 0;
+        for (Object handler : machine.getCapabilitiesFlat(io, FluidRecipeCapability.CAP)) {
+            if (handler.getClass() != NotifiableFluidTank.class) {
+                return Long.MAX_VALUE; // an ME hatch
+            }
+            for (CustomFluidTank tank : ((NotifiableFluidTank) handler).getStorages()) {
+                if (tank.getFluid().isEmpty() || fluid.test(tank.getFluid())) {
+                    room += tank.getCapacity();
+                }
+            }
+        }
+        return room;
+    }
+
+    /** The smallest hatch of a kind with room for this much, or null when none has. */
+    @Nullable
+    static MachineDefinition hatchFor(MachineDefinition[] hatches, long amount) {
+        for (int tier = 0; tier < hatches.length; tier++) {
+            if (hatches[tier] != null
+                    && FluidHatchPartMachine.getTankCapacity(FluidHatchPartMachine.INITIAL_TANK_CAPACITY_1X, tier) >= amount) {
+                return hatches[tier];
+            }
+        }
+        return null;
+    }
+
     static Icon icon(@Nullable MachineDefinition definition) {
         return definition == null ? Icon.NONE : Icon.of(new ItemStack(definition.getBlock()));
     }
@@ -219,6 +249,8 @@ abstract class RunningWatch implements Observation {
         private final List<IEnergyContainer> hatches = new ArrayList<>();
         /** Volts times amps, all hatches together. */
         long rating;
+        /** One amp of every hatch: a dynamo hatch sends on whatever it holds beyond that. */
+        long amp;
         long capacity;
 
         Energy(WorkableMultiblockMachine machine, IO io) {
@@ -227,6 +259,7 @@ abstract class RunningWatch implements Observation {
                     hatches.add(container);
                     rating += io == IO.IN ? container.getInputVoltage() * container.getInputAmperage()
                             : container.getOutputVoltage() * container.getOutputAmperage();
+                    amp += io == IO.IN ? container.getInputVoltage() : container.getOutputVoltage();
                     capacity += container.getEnergyCapacity();
                 }
             }
