@@ -250,6 +250,7 @@
   "frequencylens.machine.problem.no_output_bus": "There is no output bus for the items it makes",
   "frequencylens.machine.problem.no_output_hatch": "There is no output hatch for the fluids it makes",
   "frequencylens.machine.problem.voltage": "Needs %s power; the energy hatches allow %s",
+  "frequencylens.machine.problem.voltage_amps": "Needs %s power; the energy hatches allow %s. A hatch with more amps only overclocks further: use a higher tier",
   "frequencylens.machine.problem.voltage_steam": "Needs %s power; steam machines only go up to %s",
   "frequencylens.machine.problem.energy": "Not enough energy: uses %s EU/t, and %s EU is stored",
   "frequencylens.machine.problem.small_hatches": "The energy hatches are too small: it uses %s EU/t, and they hold %s EU. Use more, or a higher tier",

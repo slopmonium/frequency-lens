@@ -110,6 +110,10 @@ gets the report above instead, with what it is waiting for. Sneak + right-click 
 | Large boilers | Heat, throttle, gaps in the fuel, and full output hatches |
 | Other machines | Pauses for ingredients, room or power; the energy hatches' voltage; and how many recipes run at once |
 
+Energy hatches with 4 or 16 amps count in full for how far a machine overclocks and how many recipes it runs at
+once. As in GregTech, they don't raise the voltage of the recipes it can run: a 4A IV hatch overclocks IV recipes
+to LuV, but can't start a LuV recipe.
+
 A tank that is slowly running dry is reported too, with the time left. For turbines, the lens also names
 what would hold them back after a better rotor holder.
 

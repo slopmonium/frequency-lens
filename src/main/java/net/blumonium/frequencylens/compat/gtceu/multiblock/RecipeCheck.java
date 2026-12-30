@@ -35,6 +35,7 @@ import com.gregtechceu.gtceu.common.machine.multiblock.electric.research.Researc
 import com.gregtechceu.gtceu.common.machine.multiblock.steam.SteamParallelMultiblockMachine;
 import com.gregtechceu.gtceu.common.recipe.condition.ResearchCondition;
 import com.gregtechceu.gtceu.config.ConfigHolder;
+import com.gregtechceu.gtceu.utils.GTUtil;
 import net.blumonium.frequencylens.FrequencyLens;
 import net.blumonium.frequencylens.multiblock.MachineReport;
 import net.blumonium.frequencylens.multiblock.MachineReport.Icon;
@@ -496,8 +497,37 @@ final class RecipeCheck {
         return filled >= fluid.getAmount();
     }
 
+    /**
+     * The recipe as it was before GregTech overclocked it and ran several at once. GregTech remembers that only
+     * while the machine runs, and not always then.
+     */
+    static GTRecipe unscaled(WorkableMultiblockMachine machine, GTRecipe recipe) {
+        GTRecipe origin = machine.getRecipeLogic().getLastOriginRecipe();
+        if (origin != null && origin.id.equals(recipe.id)) {
+            return origin;
+        }
+        return machine.self().getLevel().getRecipeManager().byKey(recipe.id).orElse(null) instanceof GTRecipe listed
+                ? listed : recipe;
+    }
+
+    /**
+     * Only the recipe itself has to stay within the voltage of the best energy hatch. With more amps, GregTech
+     * overclocks it past that: a 4 A hatch by one tier, a 16 A one by two.
+     */
     private static boolean voltageTooLow(WorkableMultiblockMachine machine, GTRecipe recipe) {
-        return !recipe.getInputEUt().isEmpty() && RecipeHelper.getRecipeEUtTier(recipe) > highestTier(machine);
+        GTRecipe origin = unscaled(machine, recipe);
+        boolean scaled = origin.ocLevel > 0 || origin.parallels > 1; // so it has run already
+        return !scaled && !origin.getInputEUt().isEmpty() && RecipeHelper.getRecipeEUtTier(origin) > highestTier(machine);
+    }
+
+    /** Says so when only the amps would be enough, which many would take for enough. */
+    private static Problem voltageProblem(WorkableMultiblockMachine machine, GTRecipe recipe) {
+        int needed = RecipeHelper.getRecipeEUtTier(unscaled(machine, recipe));
+        int allowed = highestTier(machine);
+        boolean amps = machine instanceof IOverclockMachine overclock
+                && GTUtil.getFloorTierByVoltage(overclock.getOverclockVoltage()) >= needed;
+        String key = machine instanceof SteamParallelMultiblockMachine ? "voltage_steam" : amps ? "voltage_amps" : "voltage";
+        return Problem.of(PartCheck.text(key, voltage(needed), voltage(allowed)));
     }
 
     private static int highestTier(WorkableMultiblockMachine machine) {
@@ -519,8 +549,7 @@ final class RecipeCheck {
             return;
         }
         if (voltageTooLow(machine, recipe)) {
-            problems.add(Problem.of(PartCheck.text(machine instanceof SteamParallelMultiblockMachine ? "voltage_steam" : "voltage",
-                    voltage(RecipeHelper.getRecipeEUtTier(recipe)), voltage(highestTier(machine)))));
+            problems.add(voltageProblem(machine, recipe));
             return; // the stored energy doesn't matter until this is fixed
         }
         List<Content> energy = recipe.getTickInputContents(EURecipeCapability.CAP);
@@ -681,7 +710,7 @@ final class RecipeCheck {
             return Component.translatable("frequencylens.machine.details.time", seconds);
         }
         return Component.translatable(in.isEmpty() ? "frequencylens.machine.details.generates" : "frequencylens.machine.details",
-                number(energy.getTotalEU()), voltage(com.gregtechceu.gtceu.utils.GTUtil.getTierByVoltage(energy.voltage())), seconds);
+                number(energy.getTotalEU()), voltage(GTUtil.getTierByVoltage(energy.voltage())), seconds);
     }
 
     static String number(long value) {

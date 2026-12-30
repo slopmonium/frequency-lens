@@ -1,5 +1,6 @@
 package net.blumonium.frequencylens.shots;
 
+import com.gregtechceu.gtceu.api.GTValues;
 import com.gregtechceu.gtceu.api.capability.IParallelHatch;
 import com.gregtechceu.gtceu.api.capability.recipe.IO;
 import com.gregtechceu.gtceu.api.data.chemical.ChemicalHelper;
@@ -12,11 +13,13 @@ import com.gregtechceu.gtceu.api.machine.feature.IRecipeLogicMachine;
 import com.gregtechceu.gtceu.api.machine.feature.multiblock.IMaintenanceMachine;
 import com.gregtechceu.gtceu.api.machine.feature.multiblock.IMultiController;
 import com.gregtechceu.gtceu.api.machine.feature.multiblock.IMultiPart;
+import com.gregtechceu.gtceu.api.recipe.GTRecipe;
 import com.gregtechceu.gtceu.api.registry.GTRegistries;
 import com.gregtechceu.gtceu.common.data.GCYMBlocks;
 import com.gregtechceu.gtceu.common.data.GTItems;
 import com.gregtechceu.gtceu.common.data.GTMachines;
 import com.gregtechceu.gtceu.common.data.GTMaterials;
+import com.gregtechceu.gtceu.common.data.GTRecipeTypes;
 import com.gregtechceu.gtceu.common.item.TurbineRotorBehaviour;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.EnergyHatchPartMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.FluidHatchPartMachine;
@@ -32,8 +35,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -58,6 +63,9 @@ final class BottleneckShots {
     private static final Logger LOG = LogUtils.getLogger();
     private static final int SPACING = 12;
 
+    private static final Item IV_ITEM = Items.HEART_OF_THE_SEA;
+    private static final Item LUV_ITEM = Items.DRAGON_EGG;
+
     private final ShotDirector director;
     private final List<Rig> rigs = new ArrayList<>();
     private boolean ticking;
@@ -81,6 +89,7 @@ final class BottleneckShots {
         plan();
         Minecraft mc = Minecraft.getInstance();
         director.step("bottleneck: build", 500, () -> MultiblockShots.server(level -> {
+            addRecipes(level);
             BlockPos base = shots.base().offset(-40, 90, 0);
             for (int i = 0; i < rigs.size(); i++) {
                 rigs.get(i).build(level, base.offset(i % 6 * SPACING, 0, i / 6 * SPACING));
@@ -98,8 +107,15 @@ final class BottleneckShots {
                 if (rig.report != null) {
                     MultiblockShots.log(rig.report);
                 }
-                director.verify("bottleneck: " + rig.name, rig.report != null && !rig.report.limits().isEmpty()
+                director.verify("bottleneck: " + rig.name, rig.report != null && (rig.stopped || !rig.report.limits().isEmpty())
                         && rig.expected.test(rig.report));
+                if (rig.paused != null) {
+                    // Clicked while it waits for power, partway through a recipe.
+                    MultiblockShots.log(rig.paused);
+                    director.verify("bottleneck: " + rig.name + ", clicked while it waits", MultiblockShots.has(
+                            MultiblockShots.first(rig.paused), "Not enough energy") && !MultiblockShots.has(
+                            MultiblockShots.first(rig.paused), "Needs"));
+                }
             });
         }
         shot(mc, "a turbine with a small rotor holder", "44_multiblock_rotor_holder.png");
@@ -211,10 +227,60 @@ final class BottleneckShots {
                 rig -> rig.each(() -> { rig.ingots(64); rig.charge(3); rig.empty(); }));
         rig("a machine with ingredients for few parallels", mill, says("of 4 recipes at once: there aren't enough ingredients"),
                 rig -> rig.power(5).each(() -> { rig.ingots(2); rig.charge(Long.MAX_VALUE); rig.empty(); }));
+
+        // GregTech overclocks past the voltage of a hatch with more amps, but only runs recipes up to that voltage.
+        Predicate<MachineReport> starved = says("It stands idle").and(report -> MultiblockShots.has(MultiblockShots.first(report), "Missing"))
+                .and(report -> !MultiblockShots.has(MultiblockShots.first(report), "power"));
+        rig("a starved machine on a 4A IV hatch", mill, starved.and(uses(30720, 32768)),
+                rig -> rig.energy(() -> GTMachines.ENERGY_INPUT_HATCH_4A[5]).single()
+                        .each(() -> { if (tick % 100 == 0) rig.items(new ItemStack(IV_ITEM)); rig.charge(Long.MAX_VALUE); rig.empty(); }));
+        rig("a starved machine on a 16A IV hatch", mill, starved.and(uses(122880, 131072)),
+                rig -> rig.energy(() -> GTMachines.ENERGY_INPUT_HATCH_16A[5]).single()
+                        .each(() -> { if (tick % 100 == 0) rig.items(new ItemStack(IV_ITEM)); rig.charge(Long.MAX_VALUE); rig.empty(); }));
+        rig("a busy machine on a 4A IV hatch", mill, says("allow 32,768 EU/t, and the next overclock needs 131,072 EU/t (ZPM)")
+                        .and(status("Works 100% of the time")),
+                rig -> rig.energy(() -> GTMachines.ENERGY_INPUT_HATCH_4A[5]).single()
+                        .each(() -> { rig.items(new ItemStack(IV_ITEM, 64)); rig.charge(Long.MAX_VALUE); rig.empty(); }));
+        rig("a machine short of power on a 4A IV hatch", mill, says("Too little power comes in: 8,192 EU/t, and it uses 30,720 EU/t"),
+                rig -> rig.energy(() -> GTMachines.ENERGY_INPUT_HATCH_4A[5]).single()
+                        .each(() -> { rig.items(new ItemStack(IV_ITEM, 64)); rig.charge(8192); rig.empty(); }));
+        rig("a LuV recipe on a 4A IV hatch", mill, report -> MultiblockShots.has(MultiblockShots.first(report), "Needs LuV power; the energy hatches allow IV")
+                        && MultiblockShots.has(MultiblockShots.first(report), "amps"),
+                rig -> rig.energy(() -> GTMachines.ENERGY_INPUT_HATCH_4A[5]).single().stopped()
+                        .each(() -> { rig.items(new ItemStack(LUV_ITEM, 64)); rig.charge(Long.MAX_VALUE); }));
+        rig("a turbine on a 4A dynamo hatch", steam, says("EV Rotor Holder").and(makes(1331, 1331)).and(allows("Dynamo hatch", "8,192 EU/t")),
+                rig -> rig.hold(3).input(() -> GTMachines.FLUID_IMPORT_HATCH[4]).dynamo(() -> GTMachines.ENERGY_OUTPUT_HATCH_4A[4])
+                        .each(() -> { rig.fluid(GTMaterials.Steam.getFluid(1 << 20)); rig.drain(Long.MAX_VALUE); }));
+        rig("an engine with oxygen on a 4A dynamo hatch", engine, says("this is the most one engine makes").and(makes(6144, 6144))
+                        .and(allows("Dynamo hatch", "8,192 EU/t")),
+                rig -> rig.input(() -> GTMachines.FLUID_IMPORT_HATCH_4X[4]).dynamo(() -> GTMachines.ENERGY_OUTPUT_HATCH_4A[4])
+                        .each(() -> { rig.engine(GTMaterials.Oxygen.getFluid(1), 1); rig.drain(Long.MAX_VALUE); }));
     }
 
     private static Predicate<MachineReport> says(String text) {
         return report -> MultiblockShots.has(report.problems(), text);
+    }
+
+    private static Predicate<MachineReport> uses(long power, long of) {
+        return allows("Power used", String.format(java.util.Locale.ROOT, "%,d of %,d EU/t", power, of));
+    }
+
+    private static Predicate<MachineReport> allows(String part, String value) {
+        return report -> report.limits().stream().anyMatch(limit -> limit.label().getString().equals(part)
+                && limit.value().getString().equals(value));
+    }
+
+    /** GregTech has no simple recipes of these tiers for a machine that is easy to build. */
+    private static void addRecipes(ServerLevel level) {
+        List<Recipe<?>> recipes = new ArrayList<>(level.getRecipeManager().getRecipes());
+        for (Item item : List.of(IV_ITEM, LUV_ITEM)) {
+            GTRecipe recipe = GTRecipeTypes.MACERATOR_RECIPES.recipeBuilder(new ResourceLocation("frequencylens_shots",
+                            item == IV_ITEM ? "iv" : "luv")).inputItems(new ItemStack(item)).outputItems(new ItemStack(Items.FLINT))
+                    .EUt(GTValues.VA[item == IV_ITEM ? GTValues.IV : GTValues.LuV]).duration(100).buildRawRecipe();
+            GTRecipeTypes.MACERATOR_RECIPES.getLookup().addRecipe(recipe);
+            recipes.add(recipe);
+        }
+        level.getRecipeManager().replaceRecipes(recipes);
     }
 
     private static Predicate<MachineReport> status(String text) {
@@ -242,7 +308,9 @@ final class BottleneckShots {
         private boolean hot;
         private boolean full;
         private boolean single;
+        private boolean stopped;
         private int power = -1;
+        private Supplier<MachineDefinition> energy;
         private Supplier<FluidStack> first = () -> FluidStack.EMPTY;
         private Supplier<MachineDefinition> input;
         private Supplier<MachineDefinition> dynamo;
@@ -253,6 +321,7 @@ final class BottleneckShots {
         private MultiblockInspector.Observation observation;
         private int samples;
         MachineReport report;
+        MachineReport paused;
         volatile boolean done;
         /** Has more than a moment of work left, for a click that takes a tick or two to arrive. */
         volatile boolean working;
@@ -287,6 +356,17 @@ final class BottleneckShots {
         /** Without a parallel control hatch. */
         Rig single() {
             single = true;
+            return this;
+        }
+
+        /** Not expected to run at all. */
+        Rig stopped() {
+            stopped = true;
+            return this;
+        }
+
+        Rig energy(Supplier<MachineDefinition> hatch) {
+            energy = hatch;
             return this;
         }
 
@@ -342,6 +422,8 @@ final class BottleneckShots {
                             replace(part, input.get());
                         } else if (part instanceof EnergyHatchPartMachine && dynamo != null) {
                             replace(part, dynamo.get());
+                        } else if (part instanceof EnergyHatchPartMachine && energy != null) {
+                            replace(part, energy.get());
                         } else if (part instanceof EnergyHatchPartMachine && power >= 0) {
                             replace(part, GTMachines.ENERGY_INPUT_HATCH[power]);
                         } else if (part instanceof IParallelHatch && single) {
@@ -412,7 +494,7 @@ final class BottleneckShots {
                 // Between two runs, or stopped: try again for a while.
                 samples--;
                 report = result.report();
-                if (samples < -100) {
+                if (stopped || samples < -100) {
                     LOG.info("[shots] bottleneck: {} never ran: {}", name, result.message());
                     done = true;
                 }
@@ -422,6 +504,10 @@ final class BottleneckShots {
         void sample() {
             working = MetaMachine.getMachine(level, at) instanceof IRecipeLogicMachine works
                     && works.getRecipeLogic().isWorking() && works.getRecipeLogic().getProgress() <= 1;
+            if (paused == null && energy != null && MetaMachine.getMachine(level, at) instanceof IRecipeLogicMachine works
+                    && works.getRecipeLogic().isWaiting()) {
+                paused = Multiblocks.inspector().inspectMachine(level, at, player()).report();
+            }
             if (done || samples == 0 && observation == null) {
                 return;
             }

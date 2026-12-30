@@ -136,7 +136,7 @@ abstract class RunningWatch implements Observation {
 
     /** The recipe before GregTech scaled it to the machine. */
     GTRecipe origin() {
-        return logic.getLastOriginRecipe() == null ? recipe : logic.getLastOriginRecipe();
+        return RecipeCheck.unscaled(machine, recipe);
     }
 
     Icon icon() {
