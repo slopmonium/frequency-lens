@@ -373,7 +373,7 @@ final class BottleneckShots {
         level.getRecipeManager().replaceRecipes(recipes);
     }
 
-    private static void add(List<Recipe<?>> recipes, String name, GTRecipeType type, int tier, ItemStack input, Consumer<GTRecipeBuilder> rest) {
+    static void add(List<Recipe<?>> recipes, String name, GTRecipeType type, int tier, ItemStack input, Consumer<GTRecipeBuilder> rest) {
         GTRecipeBuilder builder = type.recipeBuilder(new ResourceLocation("frequencylens_shots", name)).inputItems(input)
                 .EUt(GTValues.VA[tier]).duration(100);
         rest.accept(builder);

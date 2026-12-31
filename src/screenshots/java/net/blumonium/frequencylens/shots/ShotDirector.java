@@ -213,6 +213,12 @@ public final class ShotDirector {
             step("quit", 1500, mc::stop);
             return;
         }
+        if ("line".equals(System.getProperty("frequencylens.shots"))) {
+            // -Pshots=line: just whole lines of machines.
+            new MultiblockShots(this).planLine();
+            step("quit", 1500, mc::stop);
+            return;
+        }
         step("aim at scene", 3000, () -> look(anchor, 0.0F, 22.0F));
         waitForWorld();
         step("shot: before", 500, () -> shot("01_before.png"));

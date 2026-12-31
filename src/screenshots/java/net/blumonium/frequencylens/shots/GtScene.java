@@ -89,6 +89,21 @@ final class GtScene {
         }
     }
 
+    /** An Ender Item Link that works; IN takes from the block into the channel. */
+    static void activeItemLink(ServerLevel level, ServerPlayer player, BlockPos pos, Direction side, String channel,
+                               com.gregtechceu.gtceu.api.capability.recipe.IO io) {
+        itemLink(level, player, pos, side, channel);
+        ICoverable coverable = level.getBlockEntity(pos).getCapability(GTCapability.CAPABILITY_COVERABLE).resolve().orElseThrow();
+        ((AbstractEnderLinkCover<?>) coverable.getCoverAtSide(side)).setIo(io);
+        setLinkWorking(level, pos, side, true);
+    }
+
+    /** Puts more into a channel. */
+    static void addItems(String channel, ItemStack stack) {
+        VirtualEnderRegistry.getInstance().getOrCreateEntry(null, EntryTypes.ENDER_ITEM, "EILink#" + channel)
+                .getHandler().insertItem(0, stack, false);
+    }
+
     /** Starts (or stops) the Ender Link on a machine's face. */
     static void setLinkWorking(ServerLevel level, BlockPos pos, Direction side, boolean working) {
         BlockEntity blockEntity = level.getBlockEntity(pos);

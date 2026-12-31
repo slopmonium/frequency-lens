@@ -277,11 +277,20 @@ final class MultiblockShots {
         new BottleneckShots(director).plan(this);
     }
 
+    void planLine() {
+        director.step("multiblock: build", 500, this::build);
+        director.waitForWorld();
+        new LineShots(director).plan(this);
+        new PlatlineShots(director).plan(this);
+    }
+
     private void audit() {
         generators.plan(this);
         director.step("multiblock: sweep every multiblock", 500, () -> server(this::sweep));
         new LiveShots(director).plan(this);
         new BottleneckShots(director).plan(this);
+        new LineShots(director).plan(this);
+        new PlatlineShots(director).plan(this);
     }
 
     /** Clicks the machine once {@code change} has been made, and checks the report that opens. */
