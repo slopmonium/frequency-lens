@@ -207,11 +207,13 @@ final class RecipeCheck {
                 .map(Slot::icon).toList();
     }
 
-    /** The recipe that fits best what the machine holds. Goes through all of them, which takes milliseconds. */
-    @Nullable
-    static GTRecipe closest(IRecipeLogicMachine machine) {
+    /**
+     * The recipe that fits best what the machine holds, or several when they fit equally well. Goes through all of them,
+     * which takes milliseconds.
+     */
+    static List<GTRecipe> closest(IRecipeLogicMachine machine) {
         List<Candidate> candidates = search(machine, new Hatches(machine));
-        return candidates.isEmpty() ? null : candidates.get(0).recipe;
+        return candidates.stream().filter(candidate -> candidate.score == candidates.get(0).score).map(Candidate::recipe).toList();
     }
 
     /** Machines that work without a recipe list. */

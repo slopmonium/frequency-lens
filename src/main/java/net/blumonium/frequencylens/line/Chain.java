@@ -40,6 +40,27 @@ final class Chain {
         return shown;
     }
 
+    /**
+     * Takes in another one that has found the same reason, so it is told once. One that is only about a connection has
+     * no culprit; alike connections beside each other are one reason in more places.
+     */
+    boolean absorb(Chain other) {
+        if (!culprits.equals(other.culprits)) {
+            return false;
+        }
+        if (culprits.isEmpty() && !places.equals(other.places)) {
+            if (!texts().equals(other.texts())) {
+                return false;
+            }
+            other.places.stream().filter(place -> !places.contains(place)).forEach(places::add);
+        }
+        return true;
+    }
+
+    private List<String> texts() {
+        return steps.stream().map(step -> step.text().getString()).toList();
+    }
+
     void blame(LineNode node) {
         if (culprits.add(node) && node.kind != Kind.GAP) {
             places.add(node.pos());

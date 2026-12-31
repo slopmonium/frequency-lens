@@ -125,6 +125,44 @@ dependencies {
     gtceuJar "com.gregtechceu.gtceu:gtceu-st-${minecraft_version}:${gtceu_start_version}"
 }
 
+// -Pstart_pack=<path>: a checkout of the Star Technology modpack. Its void miners and what processes their ores are
+// scripts for KubeJS, so the test client runs those. Everything else of the pack is left out, and with it StarT Core,
+// which only machines need that aren't used here.
+def startPack = project.findProperty('start_pack')
+def prepareStartPack = tasks.register('prepareStartPack', Sync) {
+    onlyIf { startPack }
+    from("${startPack}/kubejs") {
+        include 'startup_scripts/utils/helpers/**', 'startup_scripts/elements_materials/**'
+        include 'startup_scripts/machines/multiblocks/resource_production/miners/**'
+        include 'startup_scripts/machines/multiblocks/ore_factories/electric_ore_factory.js'
+        include 'startup_scripts/machines/multiblocks/ore_factories/ore_processing_plant.js'
+        include 'server_scripts/utils/id_loader.js', 'server_scripts/utils/tier_data.js'
+        include 'server_scripts/systems/ore_factory_processing.js'
+        include 'server_scripts/systems/resource_gen/void_drill_line/**'
+        include 'assets/gtceu/lang/en_us.json', 'assets/kubejs/textures/block/**', 'config/common.properties'
+        exclude '**/*.md', '**/ui_builder.js'
+        eachFile { details ->
+            if (details.name == 'const_loader.js') {
+                details.filter { line -> line.replaceAll(/'com\.startechnology\.[^']*'/, "'java.lang.Object'") }
+            } else if (details.name == 'predicate_helpers.js') {
+                details.filter { line -> line.replaceAll(/[$]StarTPartAbility\.\w+/, 'null') }
+            } else if (details.name == 'ore_factory_processing.js') {
+                // How to craft the factories, also those that are left out. That would stop the whole script.
+                def crafting = false
+                details.filter { line ->
+                    crafting = line.contains('/* Final Product */') || crafting && !line.contains('// Iterate over each tier')
+                    crafting ? '' : line
+                }
+            } else if (details.name == 'common.properties') {
+                // It would wait for someone to close it.
+                details.filter { line -> line.replace('startupErrorGUI=true', 'startupErrorGUI=false') }
+            }
+        }
+    }
+    from('src/screenshots/start-pack')
+    into "run-screenshots-${project.findProperty('shots')}/kubejs"
+}
+
 // GregTech ships LDLib, Registrate and Configuration inside its jar (Forge jar-in-jar).
 // Software rendering takes every core it gets, and the rest of the game waits for it. So the test client
 // draws as little as it can, whatever its options were.
@@ -132,6 +170,7 @@ tasks.matching { it.name == 'runScreenshots' }.configureEach {
     def part = project.findProperty('shots')
     def optionsFile = file(part ? "run-screenshots-${part}/options.txt" : 'run-screenshots/options.txt')
     def scenery = project.hasProperty('scenery')
+    if (startPack) dependsOn prepareStartPack
     doFirst {
         def options = new LinkedHashMap<String, String>()
         if (optionsFile.exists()) {
@@ -197,6 +236,11 @@ dependencies {
         modRuntimeOnly "maven.modrinth:modernfix:${modernfix_version}"
         modRuntimeOnly "maven.modrinth:ferrite-core:${ferritecore_version}"
         modRuntimeOnly "maven.modrinth:radium:${radium_version}"
+    }
+    if (project.hasProperty('start_pack')) {
+        modRuntimeOnly "maven.modrinth:kubejs:${kubejs_version}"
+        modRuntimeOnly "maven.modrinth:rhino:${rhino_version}"
+        modRuntimeOnly "maven.modrinth:architectury-api:${architectury_version}"
     }
     def gtceuLibraries = fileTree(layout.buildDirectory.dir('gtceu-libraries')) { include '*.jar' }
             .builtBy(extractGtceuLibraries)

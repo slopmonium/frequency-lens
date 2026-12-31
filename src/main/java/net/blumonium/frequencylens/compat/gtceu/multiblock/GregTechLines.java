@@ -63,6 +63,7 @@ public final class GregTechLines implements LineProvider {
     private static final int MAX_PIPES = 8192;
 
     private final RecipeCheck recipes;
+    private final RecipeUses uses = new RecipeUses();
 
     private GregTechLines(RecipeCheck recipes) {
         this.recipes = recipes;
@@ -176,7 +177,7 @@ public final class GregTechLines implements LineProvider {
             return LineNode.buffer(at, icon, name, blocks, new StorageLines.Handlers(level.getBlockEntity(at), List.of()));
         }
         if (machine instanceof IRecipeLogicMachine worker && worker.getRecipeTypes() != null && worker.getRecipeTypes().length > 0) {
-            return LineNode.machine(at, icon, name, blocks, new MachineProbe(worker, recipes, icon, name));
+            return LineNode.machine(at, icon, name, blocks, new MachineProbe(worker, recipes, uses, icon, name));
         }
         return LineNode.other(at, icon, name, blocks);
     }

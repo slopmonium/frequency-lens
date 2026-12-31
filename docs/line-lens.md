@@ -47,6 +47,11 @@ kind make different things, the name says what each makes.
 *A whole platinum line: the iridium waits for a Large Chemical Reactor that never pauses, and more power would make that
 faster.*
 
+![The report for a line of void miners with 25 machines and 27 storages](screenshots/line-void-miners.png)
+
+*Void miners of the Star Technology modpack, and everything that processes their ores: the pipe for the drilling fluid is
+too slow for four of them.*
+
 A warning counts down the first 30 seconds. Storage between machines hides a shortage for a while, so leave a slow line
 open for longer than that.
 
@@ -74,6 +79,10 @@ comes from, and so on, until it finds one of these:
 - an end of the line where too little comes in
 - a storage that nothing fills, or a full one that nothing empties
 - a machine that is switched off, lacks power or is incomplete
+- a by-product that no storage takes
+
+A machine at the end of the line that never pauses while its ingredients pile up is listed as well, even when other
+machines wait for something else.
 
 When a machine is full instead, it goes the other way, to what should take its product.
 

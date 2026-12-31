@@ -104,6 +104,11 @@ public final class LineBuffer {
         return levels.values().stream().allMatch(level -> level.last == 0);
     }
 
+    /** Whether not even more of what it holds fits in. One that is locked to something else refuses the rest without being full. */
+    public boolean isFull() {
+        return !isEmpty() && levels.entrySet().stream().noneMatch(entry -> entry.getValue().last > 0 && hasRoom(entry.getKey()));
+    }
+
     public boolean hasRoom(Stuff stuff) {
         return contents.hasRoom(stuff);
     }

@@ -64,11 +64,13 @@ final class LineCauses {
             boolean alone = last.stream().noneMatch(other -> other != node && facts.name(other).getString().equals(facts.name(node).getString()));
             explain(node, chain, new HashSet<>(), alone ? Lead.FIRST : Lead.ONE);
             // Machines side by side often share a cause; it is told once.
-            if (chains.size() < MAX_FINDINGS && chains.stream().noneMatch(other -> other.culprits.equals(chain.culprits))) {
+            if (chains.stream().noneMatch(known -> known.absorb(chain)) && chains.size() < MAX_FINDINGS) {
                 chains.add(chain);
             }
         }
-        if (chains.isEmpty() && !busy.isEmpty()) {
+        if (!chains.isEmpty()) {
+            backlogs(busy, chains);
+        } else if (!busy.isEmpty()) {
             Chain chain = new Chain();
             LineNode first = busy.get(0);
             chain.step(icon(first), text("busy", count(busy.stream().filter(node -> sameKind(node, first)).toList())));
@@ -80,6 +82,20 @@ final class LineCauses {
             shortages(chains.get(0));
         }
         return chains;
+    }
+
+    /** A machine at the end that never pauses holds back its own products, whatever the others wait for. */
+    private void backlogs(List<LineNode> busy, List<Chain> chains) {
+        for (LineNode node : busy) {
+            Stuff backlog = facts.backlog(node);
+            if (backlog != null && chains.size() < MAX_FINDINGS && chains.stream().noneMatch(chain -> chain.culprits.contains(node))) {
+                Chain chain = new Chain();
+                chain.step(backlog.icon(), text("backlog", facts.name(node), backlog.name()));
+                chain.blame(node);
+                advice(node, chain);
+                chains.add(chain);
+            }
+        }
     }
 
     /**
@@ -241,7 +257,8 @@ final class LineCauses {
         LineNode network = all.stream().filter(other -> !other.measured).findFirst().orElse(null);
         // Most likely one that has run out altogether.
         LineNode buffer = all.stream().filter(other -> other.kind == Kind.BUFFER && other.buffer.isEmpty()).findFirst().orElse(null);
-        LineNode idle = all.stream().filter(other -> other.kind == Kind.MACHINE && other.machine.products().isEmpty())
+        // One that hasn't run at all may well make it, if only it could.
+        LineNode idle = all.stream().filter(other -> other.kind == Kind.MACHINE && other.machine.times().worked() == 0)
                 .findFirst().orElse(null);
         List<LineNode> ends = all.stream().filter(other -> other.kind == Kind.END || other.kind == Kind.OTHER).toList();
         if (network != null) {
@@ -297,10 +314,17 @@ final class LineCauses {
 
     // ---- towards what should use a product
 
+    private List<LineNode> takers(LineNode node, Stuff product) {
+        Set<LineNode> next = facts.graph.neighbours(node, true, product.isFluid());
+        List<LineNode> takers = next.stream().filter(other -> other.kind != Kind.MACHINE
+                || other.machine.needs().stream().anyMatch(need -> need.accepts(product))).toList();
+        // One that is busy with other things may not have got to it yet.
+        return takers.isEmpty() ? next.stream().filter(other -> other.machine != null && other.machine.couldUse(product)).toList() : takers;
+    }
+
     private void downstream(LineNode node, Stuff product, Chain chain, Set<LineNode> seen) {
         Want want = Want.of(product);
-        List<LineNode> takers = facts.graph.neighbours(node, true, product.isFluid()).stream().filter(other -> other.kind != Kind.MACHINE
-                || other.machine.needs().stream().anyMatch(need -> need.accepts(product))).toList();
+        List<LineNode> takers = takers(node, product);
         if (takers.isEmpty()) {
             chain.step(icon(node), text("no_taker", facts.name(node)));
             chain.blame(node);
@@ -309,6 +333,11 @@ final class LineCauses {
         // The same pipes may lead to storages for something else, so prefer one that is known to be for this.
         LineNode buffer = takers.stream().filter(other -> other.kind == Kind.BUFFER).max(Comparator.comparingInt((LineNode other) ->
                 other.buffer.hasHeld(want) ? 2 : other.buffer.hasRoom(product) ? 1 : 0)).orElse(null);
+        if (buffer != null && !buffer.buffer.hasHeld(want) && !buffer.buffer.hasRoom(product) && !buffer.buffer.isFull()) {
+            chain.step(icon(buffer), text("no_place"));
+            chain.blame(node);
+            return;
+        }
         if (buffer != null) {
             if (buffer.buffer.hasRoom(product)) {
                 slowLink(node, buffer, want, node.out, chain);

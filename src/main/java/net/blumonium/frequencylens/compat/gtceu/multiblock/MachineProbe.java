@@ -27,6 +27,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.fluids.FluidStack;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -54,6 +55,7 @@ final class MachineProbe implements LineMachine {
 
     private final IRecipeLogicMachine machine;
     private final RecipeCheck recipes;
+    private final RecipeUses uses;
     private final ItemStack icon;
     private final Component name;
     private final RecipeLogic logic;
@@ -70,11 +72,17 @@ final class MachineProbe implements LineMachine {
     private int ticks;
     private int idleFor;
     private int nextSearch;
+    /** What it held when it was last searched. With the same, the same recipes would be found. */
+    private Set<Stuff> searchedWith = Set.of();
     private Idle idle = Idle.OTHER;
     private List<Want> missing = List.of();
     /** What it ran last, or what fits what it holds. GregTech itself forgets this when a machine goes idle. */
     @Nullable
     private GTRecipe recipe;
+    /** Whether {@link #recipe} is only what fits, and none has run yet. */
+    private boolean guessed;
+    /** Recipes that fit what it holds equally well, when there is no telling which it is for. */
+    private List<GTRecipe> options = List.of();
     /** The one {@link #recipe} was worked out from. */
     @Nullable
     private GTRecipe remembered;
@@ -82,6 +90,8 @@ final class MachineProbe implements LineMachine {
     private Component reason;
     private final Map<String, Want> lacking = new HashMap<>();
     private final Map<String, Integer> lackTicks = new LinkedHashMap<>();
+    /** Time it waited for something before it was known what for. */
+    private int waitedBefore;
     private final Map<Stuff, Integer> stuckTicks = new HashMap<>();
 
     private final Set<ResourceLocation> known = new HashSet<>();
@@ -90,14 +100,17 @@ final class MachineProbe implements LineMachine {
     private final Set<Stuff> mainProducts = new LinkedHashSet<>();
     private final Map<Stuff, Integer> held = new HashMap<>();
     private int outputLooks;
+    /** What its outputs hold right now. */
+    private Set<Stuff> outputs = Set.of();
 
     /** For a multiblock that has run, what the Multiblock Lens would say about it. */
     @Nullable
     private RunningWatch detail;
 
-    MachineProbe(IRecipeLogicMachine machine, RecipeCheck recipes, ItemStack icon, Component name) {
+    MachineProbe(IRecipeLogicMachine machine, RecipeCheck recipes, RecipeUses uses, ItemStack icon, Component name) {
         this.machine = machine;
         this.recipes = recipes;
+        this.uses = uses;
         this.icon = icon;
         this.name = name;
         this.logic = machine.getRecipeLogic();
@@ -163,10 +176,29 @@ final class MachineProbe implements LineMachine {
     private void remember(@Nullable GTRecipe last) {
         // GregTech scales every run anew, so mostly it is the same recipe in a new object.
         if (last != null && last != remembered) {
+            if (guessed || !options.isEmpty()) {
+                forgetGuess();
+            }
             remembered = last;
             recipe = RecipeCheck.unscaled(machine, last);
             learn(last);
         }
+    }
+
+    /** Now it is known what it really makes. */
+    private void forgetGuess() {
+        guessed = false;
+        options = List.of();
+        known.clear();
+        needs.clear();
+        products.clear();
+        mainProducts.clear();
+        waitedBefore = lackTicks.values().stream().mapToInt(Integer::intValue).max().orElse(0);
+        lackTicks.clear();
+        lacking.clear();
+        // So it is looked at anew before any more time is counted.
+        missing = List.of();
+        idleFor = 0;
     }
 
     private static String key(Want want) {
@@ -219,8 +251,15 @@ final class MachineProbe implements LineMachine {
         }
         if (recipe == null && ticks >= nextSearch) {
             nextSearch = ticks + SEARCH_TICKS;
-            recipe = RecipeCheck.closest(machine);
-            learn(recipe);
+            Set<Stuff> holds = kinds(IO.IN);
+            if (!holds.equals(searchedWith)) {
+                searchedWith = holds;
+                guess(RecipeCheck.closest(machine));
+            }
+        }
+        if (recipe == null && !options.isEmpty()) {
+            lookAtOptions();
+            return;
         }
         if (recipe == null) {
             reason = Component.translatable("frequencylens.line.reason.empty");
@@ -229,8 +268,7 @@ final class MachineProbe implements LineMachine {
         List<Need> lacks = RecipeCheck.missing(machine, recipe);
         if (!lacks.isEmpty() && lacks.stream().allMatch(Need::consumed)) {
             idle = Idle.STARVED;
-            missing = lacks.stream().map(MachineProbe::want).toList();
-            missing.forEach(want -> lacking.putIfAbsent(key(want), want));
+            waitFor(lacks.stream().map(MachineProbe::want).toList());
             return;
         }
         List<Icon> stuck = lacks.isEmpty() ? RecipeCheck.stuck(machine, recipe) : List.of();
@@ -239,7 +277,7 @@ final class MachineProbe implements LineMachine {
             for (Icon icon : stuck) {
                 Stuff stuff = stuff(icon);
                 if (stuff != null) {
-                    stuckTicks.merge(stuff, 1, Integer::sum);
+                    stuckTicks.merge(inTheWay(stuff), 1, Integer::sum);
                 }
             }
             return;
@@ -249,7 +287,47 @@ final class MachineProbe implements LineMachine {
             return;
         }
         MachineReport.RecipeMatch next = recipes.nextRun(machine, recipe);
-        reason = next.problems().isEmpty() ? null : next.problems().get(0).text();
+        reason = next.problems().isEmpty() ? Component.translatable("frequencylens.line.reason.ready") : next.problems().get(0).text();
+    }
+
+    private void guess(List<GTRecipe> closest) {
+        options = closest.size() > 1 ? closest : List.of();
+        if (closest.size() == 1) {
+            recipe = closest.get(0);
+            guessed = true;
+            learn(recipe);
+        }
+    }
+
+    /** Whatever it is for, it can't start when each of the recipes lacks something. */
+    private void lookAtOptions() {
+        List<Want> wants = new ArrayList<>();
+        for (GTRecipe option : options) {
+            List<Need> lacks = RecipeCheck.missing(machine, option);
+            if (lacks.isEmpty()) {
+                reason = Component.translatable("frequencylens.line.reason.ready");
+                return;
+            }
+            // Rather an ingredient than the mould or circuit that goes with it.
+            wants.add(want(lacks.stream().filter(Need::consumed).findFirst().orElse(lacks.get(0))));
+        }
+        idle = Idle.STARVED;
+        waitFor(List.of(Want.anyOf(wants)));
+    }
+
+    private void waitFor(List<Want> wants) {
+        missing = wants;
+        wants.forEach(want -> {
+            lacking.putIfAbsent(key(want), want);
+            lackTicks.merge(key(want), waitedBefore, Integer::sum);
+        });
+        waitedBefore = 0;
+    }
+
+    /** When none of a product is in the outputs, it is something from an earlier recipe that takes its place. */
+    private Stuff inTheWay(Stuff product) {
+        return outputs.contains(product) ? product : outputs.stream().filter(other -> other.isFluid() == product.isFluid())
+                .max(Comparator.comparingInt(other -> held.getOrDefault(other, 0))).orElse(product);
     }
 
     private boolean lacksPower(GTRecipe recipe) {
@@ -260,9 +338,15 @@ final class MachineProbe implements LineMachine {
 
     private void lookAtOutputs() {
         outputLooks++;
+        outputs = kinds(IO.OUT);
+        outputs.forEach(stuff -> held.merge(stuff, 1, Integer::sum));
+    }
+
+    /** What its inputs or outputs hold right now. */
+    private Set<Stuff> kinds(IO io) {
         Set<Stuff> now = new HashSet<>();
         for (RecipeCapability<?> cap : List.of(ItemRecipeCapability.CAP, FluidRecipeCapability.CAP)) {
-            for (IRecipeHandler<?> handler : machine.getCapabilitiesFlat(IO.OUT, cap)) {
+            for (IRecipeHandler<?> handler : machine.getCapabilitiesFlat(io, cap)) {
                 for (Object content : handler.getContents()) {
                     if (content instanceof ItemStack stack && !stack.isEmpty()) {
                         now.add(Stuff.of(stack));
@@ -272,7 +356,7 @@ final class MachineProbe implements LineMachine {
                 }
             }
         }
-        now.forEach(stuff -> held.merge(stuff, 1, Integer::sum));
+        return now;
     }
 
     @Override
@@ -301,6 +385,12 @@ final class MachineProbe implements LineMachine {
     @Override
     public Collection<Want> needs() {
         return needs.values();
+    }
+
+    @Override
+    public boolean couldUse(Stuff stuff) {
+        return needs.values().stream().anyMatch(want -> want.accepts(stuff))
+                || uses.uses(machine.self().getLevel().getRecipeManager(), machine.getRecipeType(), stuff);
     }
 
     @Override

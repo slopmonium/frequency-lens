@@ -98,7 +98,13 @@ To run only one part, in a directory of its own such as `run-screenshots-line`, 
 | `-Pshots=bottleneck` | Running machines |
 | `-Pshots=line` | The Line Lens on small lines |
 | `-Pshots=platline` | The Line Lens on a platinum line |
+| `-Pshots=voidline -Pstart_pack=<path>` | The Line Lens on a line of void miners from Star Technology, see below |
 | `-Pshots=bigline` | The Line Lens on lines of 160 and more machines |
+
+The void miners and the machines for their ores are KubeJS scripts of the
+[Star Technology modpack](https://github.com/StarT-Dev-Team/Star-Technology). `-Pstart_pack` takes the path to a copy of
+that repository, and the test client runs the scripts it needs from there. StarT Core isn't loaded, so machines that need
+it are left out. The scripts need GregTech 1.7.1, so add `-Pgtceu_jar=<path>` too.
 
 To finish sooner, the tests run in a flat world with the lowest graphics settings. `-Pscenery` brings back hills
 and better graphics; use it to make new pictures for these pages. Development runs also load ModernFix,

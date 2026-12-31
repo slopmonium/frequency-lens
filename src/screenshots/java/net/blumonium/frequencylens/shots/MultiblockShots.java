@@ -296,6 +296,12 @@ final class MultiblockShots {
         new BigLineShots(director).plan(this);
     }
 
+    void planVoidLine() {
+        director.step("multiblock: build", 500, this::build);
+        director.waitForWorld();
+        new VoidLineShots(director).plan(this);
+    }
+
     private void audit() {
         generators.plan(this);
         director.step("multiblock: sweep every multiblock", 500, () -> server(this::sweep));

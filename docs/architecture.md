@@ -226,7 +226,9 @@ a pipe has its own count:
 | Ender Links | The channel's total before and after `transfer()`, as for the activity arrows |
 
 **Machines** (`MachineProbe`). Every tick it is noted whether a machine works and, if not, whether it lacks ingredients,
-room or power, using the same checks as the Multiblock Lens.
+room or power, using the same checks as the Multiblock Lens. GregTech forgets the recipe of an idle machine, so until one
+runs, the recipe that fits best is used. When several fit equally well, the machine is said to wait for any of their
+ingredients. `RecipeUses` tells whether a machine could use something it hasn't been seen with.
 
 **Finding the cause** (`LineCauses`). It starts at the machines at the end of the line, since only they decide how much
 comes out. One that waits for something leads to where that comes from, and so on, until something doesn't wait.
@@ -238,8 +240,8 @@ connection. `LineNames` tells machines of a kind apart by what they make.
 server with 6,000 pipes, covers and machines that all move something, no difference could be measured: the median tick
 was 9.7 ms with the Line Lens and 10.1 ms with the version before it (five runs each, between 9.5 and 10.3 ms).
 
-While a line is watched, it costs the server about 0.1 to 0.2 ms a tick for a platinum line with 13 machines or for 160
-small machines, and 2 to 5 ms every 10 seconds to look the line over again.
+While a line is watched, it costs the server about 0.1 to 0.2 ms a tick for a platinum line with 13 machines, for void
+miners with 25 machines or for 160 small machines, and 2 to 5 ms every 10 seconds to look the line over again.
 
 **Compatibility.** Every injection is optional, as with the activity arrows. If an update moves a hooked method, what goes
 through it is no longer counted.

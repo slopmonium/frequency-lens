@@ -19,7 +19,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.DoubleStream;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -28,6 +31,9 @@ final class LineTrial {
     private static final Logger LOG = LogUtils.getLogger();
     /** Ticks run in one go, so the game still draws in between. */
     private static final int AT_ONCE = 200;
+    /** In percent. */
+    private static final double TOLERANCE = 2;
+    private static final Pattern MANY = Pattern.compile("^(\\d+) × ");
 
     private final ShotDirector director;
     private final String name;
@@ -147,6 +153,43 @@ final class LineTrial {
         return 100.0 * worked.getOrDefault(machine, 0) / watched;
     }
 
+    /**
+     * Whether each machine really ran as much as the report says. Alike machines share a row, which has the average.
+     *
+     * @param named the machines by their name
+     */
+    void verifyRuns(String how, Map<String, BlockPos> named) {
+        List<String> wrong = new ArrayList<>();
+        Map<BlockPos, LineReport.Row> rows = new HashMap<>();
+        rows().filter(row -> named.containsValue(row.pos())).forEach(row -> rows.put(row.pos(), row));
+        named.forEach((machine, pos) -> {
+            LineReport.Row row = rows.get(pos);
+            LOG.info("[shots]   {} runs {}%, the lens says {}", machine, Math.round(worked(pos)), row == null ? "it is like another" : row.value().getString());
+            if (row == null) {
+                return;
+            }
+            Matcher many = MANY.matcher(row.name().getString());
+            int count = many.find() ? Integer.parseInt(many.group(1)) : 1;
+            double shown = Double.parseDouble(row.value().getString().replaceAll("[^0-9]", ""));
+            // Those that aren't shown on their own are in the row of one of the same kind.
+            double[] alike = named.values().stream().filter(other -> other.equals(pos) || count > 1 && !rows.containsKey(other)
+                    && rig.level.getBlockState(other).is(rig.level.getBlockState(pos).getBlock())).mapToDouble(this::worked).toArray();
+            double average = DoubleStream.of(alike).average().orElseThrow();
+            // With more than one such row, there is no telling who is in which.
+            boolean certain = alike.length == count;
+            if (certain ? Math.abs(shown - average) > TOLERANCE : shown < DoubleStream.of(alike).min().orElseThrow() - TOLERANCE
+                    || shown > DoubleStream.of(alike).max().orElseThrow() + TOLERANCE) {
+                wrong.add(machine);
+            }
+        });
+        int shown = rows.values().stream().mapToInt(row -> {
+            Matcher many = MANY.matcher(row.name().getString());
+            return many.find() ? Integer.parseInt(many.group(1)) : 1;
+        }).sum();
+        director.verify(how + ": all " + named.size() + " machines are shown, not " + shown, shown == named.size());
+        director.verify(how + ": every machine runs as much as the lens says " + wrong, wrong.isEmpty());
+    }
+
     /** All in one of the findings. */
     boolean says(String... parts) {
         return report.findings().stream().map(finding -> String.join("\n", finding.steps().stream().map(step -> step.text().getString()).toList()))
@@ -156,6 +199,11 @@ final class LineTrial {
     /** Whether it is one of the rows that stand out as the cause. */
     boolean marked(BlockPos pos) {
         return rows().anyMatch(row -> row.pos().equals(pos) && row.state() == MachineReport.SlotState.MISSING);
+    }
+
+    /** Whether the row of a machine says something. */
+    boolean shows(BlockPos pos, String detail) {
+        return rows().anyMatch(row -> row.pos().equals(pos) && row.detail().getString().contains(detail));
     }
 
     Stream<LineReport.Row> rows() {

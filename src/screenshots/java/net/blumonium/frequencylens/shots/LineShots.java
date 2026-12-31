@@ -50,6 +50,7 @@ final class LineShots {
     /** A is crushed to B in 5 seconds, and B pressed to C in 2. */
     static final Item A = Items.NAUTILUS_SHELL;
     static final Item B = Items.SCUTE;
+    private static final Item D = Items.PRISMARINE_SHARD;
     static final Item C = Items.DISC_FRAGMENT_5;
     /** 32 at once, every 2 seconds. */
     private static final Item BULK = Items.POPPED_CHORUS_FRUIT;
@@ -182,6 +183,11 @@ final class LineShots {
                 .drawer(0, BULK, 2000).pipe(1).machine(2, mill).pipe(3).chest(4).blame(1));
         line("a full chest", says("Compressor has no room for its Disc Fragment", "Chest it goes to is full", "Nothing takes it from there"),
                 line -> line.drawer(0, B, 2000).pipe(1).machine(2, press).pipe(3).chest(4, Items.COBBLESTONE).output(2, C).blame(4));
+        line("a leftover without a place", says("Compressor has no room for its Nautilus Shell", "No storage it leads to takes it"), line -> line
+                .drawer(0, B, 2000).pipe(1).machine(2, press).pipe(3).drawer(4, C, 0).output(2, A).blame(2));
+        line("a slow last machine beside an idle one", says("Macerator is always running, and Nautilus Shell piles up before it"), line -> line
+                .drawer(0, D, 2000).pipe(1).plainPipe(1, 1).plainPipe(1, 2).machine(2, 2, bath).machine(2, press).pipe(3).drawer(4, A, 64)
+                .pipe(5).machine(6, mill).pipe(7).chest(8));
         line("machines that push", says("Compressor waits for Scute", "Macerator makes it and is always running"), line -> line
                 .drawer(0, A, 2000).pipe(1).machine(2, mill).push(2).machine(3, press).push(3).chest(4).blame(2));
         line("covers instead of pipes", says(busy), line -> line.drawer(0, B, 2000).machine(1, press).conveyor(1, Direction.WEST, IO.IN)
@@ -236,6 +242,7 @@ final class LineShots {
         List<Recipe<?>> recipes = new ArrayList<>(level.getRecipeManager().getRecipes());
         add(recipes, "a_to_b", GTRecipeTypes.MACERATOR_RECIPES, new ItemStack(A), 100, builder -> builder.outputItems(new ItemStack(B)));
         add(recipes, "b_to_c", GTRecipeTypes.COMPRESSOR_RECIPES, new ItemStack(B), 40, builder -> builder.outputItems(new ItemStack(C)));
+        add(recipes, "d_to_a", GTRecipeTypes.COMPRESSOR_RECIPES, new ItemStack(D), 40, builder -> builder.outputItems(new ItemStack(A)));
         add(recipes, "bulk", GTRecipeTypes.MACERATOR_RECIPES, new ItemStack(BULK, 32), 40, builder -> builder.outputItems(new ItemStack(C)));
         add(recipes, "dirty", GTRecipeTypes.CHEMICAL_BATH_RECIPES, new ItemStack(DIRTY), 100, builder ->
                 builder.inputFluids(new FluidStack(Fluids.WATER, 1000)).outputItems(new ItemStack(C)));

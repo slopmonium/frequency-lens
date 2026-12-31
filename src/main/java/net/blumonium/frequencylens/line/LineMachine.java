@@ -27,6 +27,9 @@ public interface LineMachine {
     /** What the recipes it was seen with use up. */
     Collection<Want> needs();
 
+    /** Whether it uses something up, or would if it got to it: any of its recipes counts, also those it wasn't seen with. */
+    boolean couldUse(Stuff stuff);
+
     /** What those recipes make. */
     Collection<Stuff> products();
 

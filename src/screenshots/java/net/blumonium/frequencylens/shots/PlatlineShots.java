@@ -8,8 +8,6 @@ import net.blumonium.frequencylens.line.LineWatcher;
 import net.minecraft.client.Minecraft;
 import org.slf4j.Logger;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Supplier;
@@ -118,16 +116,7 @@ final class PlatlineShots {
             rates = new TreeMap<>();
             now.forEach((metal, amount) -> rates.put(metal, (amount - made.get(metal)) * 1200.0 / trial.ticks()));
             LOG.info("[shots] line: made a minute: {}", rates);
-            List<String> wrong = new ArrayList<>();
-            line.machines.forEach((machine, pos) -> {
-                double really = trial.worked(pos);
-                String shown = trial.rows().filter(row -> row.pos().equals(pos)).findFirst().map(row -> row.value().getString()).orElse("missing");
-                LOG.info("[shots]   {} runs {}%, the lens says {}", machine, Math.round(really), shown);
-                if (shown.equals("missing") || Math.abs(Double.parseDouble(shown.replaceAll("[^0-9]", "")) - really) > 2) {
-                    wrong.add(machine);
-                }
-            });
-            director.verify("platline " + how + ": every machine runs as much as the lens says " + wrong, wrong.isEmpty());
+            trial.verifyRuns("platline " + how, line.machines);
         }));
     }
 

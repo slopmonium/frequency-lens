@@ -231,6 +231,12 @@ public final class ShotDirector {
             step("quit", 1500, mc::stop);
             return;
         }
+        if ("voidline".equals(System.getProperty("frequencylens.shots"))) {
+            // -Pshots=voidline -Pstart_pack=<path>: just void miners, with the scripts of the Star Technology modpack.
+            new MultiblockShots(this).planVoidLine();
+            step("quit", 1500, mc::stop);
+            return;
+        }
         step("aim at scene", 3000, () -> look(anchor, 0.0F, 22.0F));
         waitForWorld();
         step("shot: before", 500, () -> shot("01_before.png"));

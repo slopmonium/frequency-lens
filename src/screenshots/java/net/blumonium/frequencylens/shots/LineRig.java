@@ -28,6 +28,7 @@ import com.gregtechceu.gtceu.common.data.GTMaterials;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.EnergyHatchPartMachine;
 import com.mojang.logging.LogUtils;
 import de.maxhenkel.pipez.blocks.PipeBlock;
+import de.maxhenkel.pipez.blocks.tileentity.PipeTileEntity;
 import de.maxhenkel.pipez.blocks.tileentity.UpgradeTileEntity;
 import net.blumonium.frequencylens.line.LineNode;
 import net.blumonium.frequencylens.line.LineReport;
@@ -39,6 +40,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Clearable;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -159,11 +161,14 @@ final class LineRig {
         }
     }
 
-    /** A drawer that takes nothing else. */
-    void drawer(BlockPos pos, ItemStack stack) {
-        set(pos, ShotDirector.facing(block("functionalstorage", "oak_1").defaultBlockState(), Direction.NORTH));
+    /** A drawer that takes nothing else than these: up to four kinds. */
+    void drawer(BlockPos pos, ItemStack... stacks) {
+        String size = stacks.length == 1 ? "oak_1" : stacks.length == 2 ? "oak_2" : "oak_4";
+        set(pos, ShotDirector.facing(block("functionalstorage", size).defaultBlockState(), Direction.NORTH));
         var tile = (DrawerTile) level.getBlockEntity(pos);
-        tile.getHandler().insertItem(0, stack, false);
+        for (int slot = 0; slot < stacks.length; slot++) {
+            tile.getHandler().insertItem(slot, stacks[slot], false);
+        }
         tile.setLocked(true);
     }
 
@@ -204,6 +209,23 @@ final class LineRig {
         every(20, () -> level.getBlockEntity(pos).getCapability(ForgeCapabilities.FLUID_HANDLER).ifPresent(tank -> {
             if (!drained.contains(pos)) {
                 tank.drain(Math.max(0, tank.getFluidInTank(0).getAmount() - 1000), FluidAction.EXECUTE);
+            }
+        }));
+    }
+
+    /** Takes away everything a storage gets, and adds it to a tally. */
+    void collect(BlockPos pos, Map<Item, Long> collected) {
+        fed.add(pos);
+        every(20, () -> level.getBlockEntity(pos).getCapability(ForgeCapabilities.ITEM_HANDLER).ifPresent(items -> {
+            for (int slot = 0; slot < items.getSlots(); slot++) {
+                Item item = items.getStackInSlot(slot).getItem();
+                int taken;
+                do {
+                    taken = items.extractItem(slot, 64, false).getCount();
+                    if (taken > 0) {
+                        collected.merge(item, (long) taken, Long::sum);
+                    }
+                } while (taken > 0);
             }
         }));
     }
@@ -296,8 +318,13 @@ final class LineRig {
      * @param replace puts another block in the place of one of the preview, or null to keep it
      */
     LineMultiblock multiblock(BlockPos corner, String id, int voltage, Function<MetaMachine, MachineDefinition> replace) {
+        return multiblock(corner, id, 0, voltage, replace);
+    }
+
+    /** @param size which of the previews: the first is the smallest */
+    LineMultiblock multiblock(BlockPos corner, String id, int size, int voltage, Function<MetaMachine, MachineDefinition> replace) {
         MultiblockMachineDefinition definition = (MultiblockMachineDefinition) GTRegistries.MACHINES.get(new ResourceLocation("gtceu", id));
-        BlockState[][][] shape = MultiblockShots.states(definition.getMatchingShapes().get(0));
+        BlockState[][][] shape = MultiblockShots.states(definition.getMatchingShapes().get(size));
         BlockPos controller = null;
         for (int x = 0; x < shape.length; x++) {
             for (int y = 0; y < shape[x].length; y++) {
@@ -330,6 +357,21 @@ final class LineRig {
         return new LineMultiblock(level, controller);
     }
 
+    /** Puts a part next to or above the controller, where the preview has just a casing. */
+    void addPart(LineMultiblock multiblock, MachineDefinition part) {
+        BlockPos controller = multiblock.controller;
+        for (BlockPos pos : List.of(controller.west(), controller.east(), controller.above(), controller.above().west(), controller.above().east())) {
+            if (MetaMachine.getMachine(level, pos) == null && !level.isEmptyBlock(pos)) {
+                machine(pos, part, false);
+                if (MetaMachine.getMachine(level, pos) instanceof EnergyHatchPartMachine) {
+                    powered.add(pos);
+                }
+                return;
+            }
+        }
+        throw new IllegalStateException("No casing is left at " + controller);
+    }
+
     // ---- pipes -----------------------------------------------------------------------------------
 
     /** One of Pipez' pipes that connects to whatever is next to it. */
@@ -344,10 +386,34 @@ final class LineRig {
         });
     }
 
+    /** The sides of a block that a pipe takes something out of. */
+    List<Direction> extracting(BlockPos pos) {
+        return Stream.of(Direction.values()).filter(side -> level.getBlockEntity(pos.relative(side)) instanceof PipeTileEntity pipe
+                && pipe.isExtracting(side.getOpposite())).toList();
+    }
+
+    void extract(BlockPos pos, List<Direction> sides) {
+        sides.forEach(side -> ((PipeBlock) level.getBlockState(pos.relative(side)).getBlock()).setExtracting(level, pos.relative(side),
+                side.getOpposite(), true));
+    }
+
+    /** Pipes remember what they are connected to until something next to them changes. */
+    void refreshPipes(BlockPos beside) {
+        for (Direction side : Direction.values()) {
+            if (level.getBlockState(beside.relative(side)).getBlock() instanceof PipeBlock) {
+                PipeTileEntity.markPipesDirty(level, beside.relative(side));
+            }
+        }
+    }
+
     /** The fastest upgrade, on the side of a pipe that takes something out. */
     void upgrade(BlockPos pipe, Direction side) {
-        last(() -> ((UpgradeTileEntity) level.getBlockEntity(pipe)).setUpgradeItem(side,
-                new ItemStack(ForgeRegistries.ITEMS.getValue(new ResourceLocation("pipez", "ultimate_upgrade")))));
+        last(() -> upgradeNow(pipe, side));
+    }
+
+    void upgradeNow(BlockPos pipe, Direction side) {
+        ((UpgradeTileEntity) level.getBlockEntity(pipe)).setUpgradeItem(side,
+                new ItemStack(ForgeRegistries.ITEMS.getValue(new ResourceLocation("pipez", "ultimate_upgrade"))));
     }
 
     void gtPipe(BlockPos pos, boolean fluid, Direction... sides) {

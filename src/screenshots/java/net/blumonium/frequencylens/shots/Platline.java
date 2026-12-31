@@ -6,24 +6,16 @@ import com.gregtechceu.gtceu.api.capability.recipe.IO;
 import com.gregtechceu.gtceu.api.data.chemical.ChemicalHelper;
 import com.gregtechceu.gtceu.api.data.chemical.material.Material;
 import com.gregtechceu.gtceu.api.data.tag.TagPrefix;
-import com.gregtechceu.gtceu.api.machine.MachineDefinition;
 import com.gregtechceu.gtceu.api.machine.MetaMachine;
 import com.gregtechceu.gtceu.common.data.GTMachines;
 import com.gregtechceu.gtceu.common.data.GTMaterials;
-import com.gregtechceu.gtceu.common.machine.multiblock.part.EnergyHatchPartMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.FluidHatchPartMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.ItemBusPartMachine;
 import com.gregtechceu.gtceu.common.machine.storage.QuantumTankMachine;
-import de.maxhenkel.pipez.blocks.PipeBlock;
-import de.maxhenkel.pipez.blocks.tileentity.PipeTileEntity;
-import net.blumonium.frequencylens.shots.LineRig.Face;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
 import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.fluids.capability.IFluidHandler;
 
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,21 +26,9 @@ import java.util.stream.Stream;
  * The machines, storages and pipes of a platinum line. Every product goes into a locked drawer of its own, and from
  * there to the next machine. Hydrogen and hydrochloric acid that are left over go back to their tanks.
  */
-final class Platline {
-    final LineRig rig;
-    /** Everything that has a name, by its name. */
-    final Map<String, BlockPos> places = new HashMap<>();
-    final Map<String, BlockPos> machines = new LinkedHashMap<>();
-    final List<LineMultiblock> multiblocks = new ArrayList<>();
-    /** Not to the top, as what is left over has to go back in. */
-    private static final int TANK_LEVEL = 4_000_000;
-
-    /** Those that are kept at another level. */
-    private final Map<String, Integer> tankLevels = new HashMap<>();
-    private final Map<BlockPos, Integer> facesUsed = new HashMap<>();
-
+final class Platline extends NamedLine {
     Platline(LineRig rig) {
-        this.rig = rig;
+        super(rig);
     }
 
     void build() {
@@ -164,23 +144,22 @@ final class Platline {
 
     /** From EV to IV, which makes it work four times as fast. */
     void upgradeInertReactor() {
-        for (BlockPos pos : BlockPos.betweenClosed(places.get("inert reactor").offset(-3, -3, -3), places.get("inert reactor").offset(3, 3, 3))) {
-            if (MetaMachine.getMachine(rig.level, pos) instanceof EnergyHatchPartMachine hatch) {
-                MultiblockShots.machine(rig.level, pos.immutable(), GTMachines.ENERGY_INPUT_HATCH[GTValues.IV], hatch.getFrontFacing());
-            }
-        }
+        upgradeEnergy("inert reactor", GTValues.IV);
     }
 
     /** A super tank takes nothing on its output side, unless that is allowed. The distillation tower's acid ends there. */
     void takeOnOutputSide(boolean takes) {
         BlockPos tank = places.get("hydrochloric acid");
         ((QuantumTankMachine) MetaMachine.getMachine(rig.level, tank)).setAllowInputFromOutputSideFluids(takes);
-        // Pipes remember what they are connected to until something next to them changes.
-        for (Direction side : Direction.values()) {
-            if (rig.level.getBlockState(tank.relative(side)).getBlock() instanceof PipeBlock) {
-                PipeTileEntity.markPipesDirty(rig.level, tank.relative(side));
-            }
-        }
+        rig.refreshPipes(tank);
+    }
+
+    private LineMultiblock multiblock(String name, int x, int z, String id, int voltage) {
+        return multiblock(name, x, z, id, voltage, part ->
+                part instanceof FluidHatchPartMachine hatch && hatch.tank.getHandlerIO() == IO.OUT && id.equals("large_chemical_reactor")
+                        ? GTMachines.FLUID_EXPORT_HATCH_4X[GTValues.EV]
+                        : part instanceof ItemBusPartMachine bus ? (bus.getInventory().getHandlerIO() == IO.IN ? GTMachines.ITEM_IMPORT_BUS
+                        : GTMachines.ITEM_EXPORT_BUS)[GTValues.HV] : null);
     }
 
     /** Both reactors that make hydrogen. */
@@ -229,97 +208,5 @@ final class Platline {
             made.put(metal, (long) ((DrawerTile) rig.level.getBlockEntity(places.get(metal))).getHandler().getStackInSlot(0).getCount());
         }
         return made;
-    }
-
-    // ---- parts -----------------------------------------------------------------------------------
-
-    private BlockPos place(String name, int x, int z) {
-        BlockPos pos = rig.at(x, 0, z);
-        places.put(name, pos);
-        return pos;
-    }
-
-    private BlockPos machine(String name, int x, int z, MachineDefinition definition) {
-        BlockPos pos = place(name, x, z);
-        rig.machine(pos, definition, true);
-        machines.put(name, pos);
-        return pos;
-    }
-
-    private LineMultiblock multiblock(String name, int x, int z, String id, int voltage) {
-        LineMultiblock multiblock = rig.multiblock(rig.at(x, -1, z), id, voltage, part ->
-                part instanceof FluidHatchPartMachine hatch && hatch.tank.getHandlerIO() == IO.OUT && id.equals("large_chemical_reactor")
-                        ? GTMachines.FLUID_EXPORT_HATCH_4X[GTValues.EV]
-                        : part instanceof ItemBusPartMachine bus ? (bus.getInventory().getHandlerIO() == IO.IN ? GTMachines.ITEM_IMPORT_BUS
-                        : GTMachines.ITEM_EXPORT_BUS)[GTValues.HV] : null);
-        places.put(name, multiblock.controller);
-        machines.put(name, multiblock.controller);
-        multiblocks.add(multiblock);
-        return multiblock;
-    }
-
-    private BlockPos tank(String name, int x, int z, Material fluid) {
-        BlockPos pos = place(name, x, z);
-        rig.machine(pos, GTMachines.SUPER_TANK[GTValues.HV], false);
-        rig.refill(pos, fluid.getFluid(1_000_000), () -> tankLevels.getOrDefault(name, TANK_LEVEL));
-        return pos;
-    }
-
-    private BlockPos drawer(String name, int x, int z, Material dust) {
-        BlockPos pos = place(name, x, z);
-        rig.drawer(pos, ChemicalHelper.get(TagPrefix.dust, dust, 1));
-        return pos;
-    }
-
-    private BlockPos metal(String name, int x, int z, Material dust) {
-        return drawer(name, x, z, dust);
-    }
-
-    /** @param used by something outside of the line, so it never gets full */
-    private BlockPos fluidDrawer(String name, int x, int z, Material fluid, boolean used) {
-        BlockPos pos = place(name, x, z);
-        rig.fluidDrawer(pos, fluid.getFluid(1));
-        if (used) {
-            rig.drain(pos);
-        }
-        return pos;
-    }
-
-    private void items(List<Face> from, List<Face> to) {
-        rig.connect(LineRig.ITEMS, from, to);
-    }
-
-    private void fluids(List<Face> from, List<Face> to) {
-        rig.connect(LineRig.FLUIDS, from, to);
-    }
-
-    /** The next side that has no pipe yet. Machines have their front in the north. */
-    private Face side(BlockPos pos) {
-        Direction[] order = {Direction.WEST, Direction.EAST, Direction.SOUTH, Direction.UP, Direction.DOWN};
-        int used = facesUsed.merge(pos, 1, Integer::sum) - 1;
-        if (used >= order.length) {
-            throw new IllegalStateException("No side is left at " + pos);
-        }
-        return new Face(pos, order[used]);
-    }
-
-    private static Face top(BlockPos pos) {
-        return new Face(pos, Direction.UP);
-    }
-
-    private static Face bottom(BlockPos pos) {
-        return new Face(pos, Direction.DOWN);
-    }
-
-    private static Face east(BlockPos pos) {
-        return new Face(pos, Direction.EAST);
-    }
-
-    private static Face south(BlockPos pos) {
-        return new Face(pos, Direction.SOUTH);
-    }
-
-    private static <T> List<T> concat(List<T> first, List<T> second) {
-        return Stream.concat(first.stream(), second.stream()).toList();
     }
 }

@@ -2,10 +2,13 @@ package net.blumonium.frequencylens.line;
 
 import net.blumonium.frequencylens.line.LineMachine.Lack;
 import net.blumonium.frequencylens.line.LineMachine.Times;
+import net.blumonium.frequencylens.line.LineNode.Kind;
 import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -46,6 +49,27 @@ final class LineFacts {
     double secondsLeft(LineNode node, Stuff stuff) {
         long change = node.buffer.change(stuff::equals);
         return change >= 0 ? 0 : node.buffer.amount(stuff::equals) / (-change / seconds);
+    }
+
+    /**
+     * What piles up in the storages before a machine, though it could use it. A storage that nothing in the line fills
+     * doesn't count: it was simply filled beforehand.
+     */
+    @Nullable
+    Stuff backlog(LineNode machine) {
+        Map<Stuff, Long> growth = new HashMap<>();
+        for (LineNode storage : graph.neighbours(machine, false, null)) {
+            if (storage.kind != Kind.BUFFER || graph.neighbours(storage, false, null).isEmpty()) {
+                continue;
+            }
+            for (Stuff stuff : storage.buffer.kinds()) {
+                if (storage.buffer.isStocked(stuff::equals) && machine.machine.couldUse(stuff)) {
+                    growth.merge(stuff, storage.buffer.hasRoom(stuff) ? storage.buffer.change(stuff::equals) : Long.MAX_VALUE, Math::max);
+                }
+            }
+        }
+        return growth.entrySet().stream().filter(entry -> entry.getValue() > 0).max(Map.Entry.comparingByValue())
+                .map(Map.Entry::getKey).orElse(null);
     }
 
     /** The few things there is most of, so a big storage doesn't fill the whole list. */
