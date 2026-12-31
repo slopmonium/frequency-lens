@@ -228,10 +228,11 @@ a pipe has its own count:
 **Machines** (`MachineProbe`). Every tick it is noted whether a machine works and, if not, whether it lacks ingredients,
 room or power, using the same checks as the Multiblock Lens.
 
-**Finding the cause** (`LineAnalysis`). It starts at the machines at the end of the line, since only they decide how much
+**Finding the cause** (`LineCauses`). It starts at the machines at the end of the line, since only they decide how much
 comes out. One that waits for something leads to where that comes from, and so on, until something doesn't wait.
 `LineGraph` answers which nodes pass things on to which, from the pipes' settings and from what really moved at each
 connection. `LineNames` tells machines of a kind apart by what they make.
+`LineRows` lists everything else, and `LineAnalysis` puts both into the report.
 
 **Performance.** While no line is watched, each hook stops after one quick check. IDLE_COST
 
