@@ -425,6 +425,7 @@
   "frequencylens.line.source_none": "Nothing that brings it to the %s was found",
   "frequencylens.line.connection": "connection",
   "frequencylens.line.plenty": "There is enough in the %s, but the %s only brings %s",
+  "frequencylens.line.plenty_none": "There is enough in the %s, but the %s brings nothing",
   "frequencylens.line.moves_full": "It moves the most it can (%s): upgrade it, or add another",
   "frequencylens.line.moves_slow": "Speed that connection up, or add another",
   "frequencylens.line.moves_none": "Check its direction, filters and redstone setting, and whether the %s takes it on that side",

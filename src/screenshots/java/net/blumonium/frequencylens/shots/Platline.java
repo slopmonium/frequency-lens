@@ -150,7 +150,10 @@ final class Platline {
         fluids(rarestReactor.fluids(IO.OUT), List.of(side(acidic), side(hydrogen)));
         fluids(List.of(south(osmiumReactor)), List.of(side(water)));
         rig.layPipes();
-        rig.last(() -> takeOnOutputSide(true));
+        rig.last(() -> {
+            ((QuantumTankMachine) MetaMachine.getMachine(rig.level, hydrogen)).setAllowInputFromOutputSideFluids(true);
+            takeOnOutputSide(true);
+        });
     }
 
     /** From EV to IV, which makes it work four times as fast. */
@@ -162,14 +165,23 @@ final class Platline {
         }
     }
 
-    /** A super tank takes nothing on its output side, unless that is allowed. One of the hydrogen pipes ends there. */
+    /** A super tank takes nothing on its output side, unless that is allowed. The distillation tower's acid ends there. */
     void takeOnOutputSide(boolean takes) {
-        ((QuantumTankMachine) MetaMachine.getMachine(rig.level, places.get("hydrogen"))).setAllowInputFromOutputSideFluids(takes);
+        ((QuantumTankMachine) MetaMachine.getMachine(rig.level, places.get("hydrochloric acid"))).setAllowInputFromOutputSideFluids(takes);
     }
 
     /** A mistake that is easy to make: the hydrogen left over then has nowhere to go. */
     void fillHydrogen() {
         rig.refill(places.get("hydrogen"), GTMaterials.Hydrogen.getFluid(1_000_000), Integer.MAX_VALUE);
+    }
+
+    /** So it doesn't take hours until the hatches are full. */
+    void fillOutputs(Material fluid) {
+        multiblocks.forEach(multiblock -> multiblock.fillOutputs(fluid.getFluid()));
+    }
+
+    void useChlorineAgain() {
+        rig.drainAgain(places.get("chlorine"));
     }
 
     void stopUsingChlorine() {

@@ -96,11 +96,23 @@ public final class StorageLines implements LineProvider {
         }
 
         private static void read(@Nullable IItemHandler items, BiConsumer<Stuff, Long> out) {
+            // Neighbouring slots mostly hold the same, and this runs every tick for every storage.
+            ItemStack kind = ItemStack.EMPTY;
+            long amount = 0;
             for (int slot = 0; items != null && slot < items.getSlots(); slot++) {
                 ItemStack held = items.getStackInSlot(slot);
-                if (!held.isEmpty()) {
-                    out.accept(Stuff.of(held), (long) held.getCount());
+                if (held.isEmpty()) {
+                    continue;
                 }
+                if (amount > 0 && !ItemStack.isSameItemSameTags(kind, held)) {
+                    out.accept(Stuff.of(kind), amount);
+                    amount = 0;
+                }
+                kind = held;
+                amount += held.getCount();
+            }
+            if (amount > 0) {
+                out.accept(Stuff.of(kind), amount);
             }
         }
 

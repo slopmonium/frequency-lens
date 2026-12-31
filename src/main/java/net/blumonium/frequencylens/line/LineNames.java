@@ -20,7 +20,7 @@ final class LineNames {
         machines.forEach(node -> alike.computeIfAbsent(node.name.getString(), name -> new ArrayList<>()).add(node));
         Map<LineNode, Component> names = new HashMap<>();
         for (List<LineNode> nodes : alike.values()) {
-            if (nodes.stream().map(node -> product(node).map(Component::getString)).distinct().count() > 1) {
+            if (nodes.stream().flatMap(node -> product(node).map(Component::getString).stream()).distinct().count() > 1) {
                 nodes.forEach(node -> product(node).ifPresent(product ->
                         names.put(node, Component.translatable("frequencylens.line.makes", node.name, product))));
             }

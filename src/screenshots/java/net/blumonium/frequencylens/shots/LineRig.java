@@ -28,6 +28,7 @@ import com.gregtechceu.gtceu.common.data.GTMaterials;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.EnergyHatchPartMachine;
 import com.mojang.logging.LogUtils;
 import de.maxhenkel.pipez.blocks.PipeBlock;
+import de.maxhenkel.pipez.blocks.tileentity.UpgradeTileEntity;
 import net.blumonium.frequencylens.line.LineNode;
 import net.blumonium.frequencylens.line.LineReport;
 import net.blumonium.frequencylens.line.LineWatch;
@@ -203,9 +204,23 @@ final class LineRig {
         }));
     }
 
+    /** The same for items. */
+    void drainItems(BlockPos pos) {
+        fed.add(pos);
+        every(20, () -> level.getBlockEntity(pos).getCapability(ForgeCapabilities.ITEM_HANDLER).ifPresent(items -> {
+            while (items.getStackInSlot(0).getCount() > 1 && !items.extractItem(0, Math.min(64, items.getStackInSlot(0).getCount() - 1), false).isEmpty()) {
+                // Until one is left.
+            }
+        }));
+    }
+
     /** From now on that something else doesn't. */
     void stopDraining(BlockPos pos) {
         drained.add(pos);
+    }
+
+    void drainAgain(BlockPos pos) {
+        drained.remove(pos);
     }
 
     void insert(BlockPos pos, ItemStack stack) {
@@ -323,6 +338,12 @@ final class LineRig {
                 pipe.setExtracting(level, pos, side, true);
             }
         });
+    }
+
+    /** The fastest upgrade, on the side of a pipe that takes something out. */
+    void upgrade(BlockPos pipe, Direction side) {
+        last(() -> ((UpgradeTileEntity) level.getBlockEntity(pipe)).setUpgradeItem(side,
+                new ItemStack(ForgeRegistries.ITEMS.getValue(new ResourceLocation("pipez", "ultimate_upgrade")))));
     }
 
     void gtPipe(BlockPos pos, boolean fluid, Direction... sides) {

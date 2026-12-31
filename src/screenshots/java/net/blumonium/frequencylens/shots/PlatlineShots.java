@@ -1,29 +1,19 @@
 package net.blumonium.frequencylens.shots;
 
-import com.gregtechceu.gtceu.api.machine.MetaMachine;
-import com.gregtechceu.gtceu.api.machine.feature.IRecipeLogicMachine;
+import com.gregtechceu.gtceu.common.data.GTMaterials;
 import com.mojang.logging.LogUtils;
 import net.blumonium.frequencylens.FrequencyLens;
 import net.blumonium.frequencylens.client.multiblock.LineReportScreen;
-import net.blumonium.frequencylens.line.LineReport;
-import net.blumonium.frequencylens.line.LineWatch;
 import net.blumonium.frequencylens.line.LineWatcher;
-import net.blumonium.frequencylens.multiblock.MachineReport;
 import net.minecraft.client.Minecraft;
-import net.minecraft.core.BlockPos;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.common.MinecraftForge;
-import net.minecraftforge.event.TickEvent;
 import org.slf4j.Logger;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.function.BooleanSupplier;
-import java.util.stream.Stream;
 
 /**
  * GregTech's whole platinum line, from purified chalcopyrite to the six metals, with its real recipes. What the lens
@@ -34,41 +24,19 @@ final class PlatlineShots {
     /** Long enough for the first iridium to come out. */
     private static final int WARM_UP = 12000;
     private static final int WATCH_TICKS = 6000;
-    /** Ticks run in one go, so the game still draws in between. */
-    private static final int AT_ONCE = 200;
     /** The locked up branches share one cause; the platinum with its chlorine has another. */
     private static final int MOST_CAUSES = 3;
 
     private final ShotDirector director;
     private Platline line;
-    private boolean ticking;
-    private LineWatch watch;
-    private long spent;
-    private LineReport report;
-    private final Map<BlockPos, Integer> worked = new HashMap<>();
+    private final LineTrial trial;
     private Map<String, Long> made = Map.of();
     private Map<String, Double> before = Map.of();
     private Map<String, Double> rates = Map.of();
 
     PlatlineShots(ShotDirector director) {
         this.director = director;
-        MinecraftForge.EVENT_BUS.addListener((TickEvent.ServerTickEvent event) -> {
-            if (!ticking) {
-                return;
-            }
-            if (event.phase == TickEvent.Phase.START) {
-                line.rig.tick();
-            } else if (watch != null) {
-                long start = System.nanoTime();
-                watch.tick(line.rig.player());
-                spent += System.nanoTime() - start;
-                line.machines.forEach((name, pos) -> {
-                    if (((IRecipeLogicMachine) MetaMachine.getMachine(line.rig.level, pos)).getRecipeLogic().isWorking()) {
-                        worked.merge(pos, 1, Integer::sum);
-                    }
-                });
-            }
-        });
+        this.trial = new LineTrial(director, "the platinum line");
     }
 
     void plan(MultiblockShots shots) {
@@ -80,16 +48,15 @@ final class PlatlineShots {
             line.build();
         }));
         director.step("platline: start", 2000, () -> MultiblockShots.server(level -> {
-            line.rig.finish();
-            ticking = true;
+            trial.start(line.rig, line.machines.values());
         }));
         director.check("the multiblocks of the platinum line are formed", 10000, this::isFormed);
-        warp("warm up", WARM_UP);
+        trial.warp("warm up", WARM_UP);
 
         measure("as it was built");
-        check("the lens says that the reactor for the inert mixture holds back ruthenium", () -> says("Ruthenium Tetroxide",
-                "Large Chemical Reactor [LCR] makes it and is always running") && marked("inert reactor"));
-        check("the lens says that the centrifuge holds back the others", () -> says("Large Centrifugal Unit [LCU] makes it and is always running"));
+        trial.verify("the lens says that the reactor for the inert mixture holds back ruthenium", () -> trial.says("waits for Rhodium Sulfate",
+                "Large Chemical Reactor [LCR] (Ruthenium Tetroxide Dust) makes it and is always running", "next overclock needs 8,192 EU/t"));
+        trial.verify("the lens says that the centrifuge holds back the others", () -> trial.says("Large Centrifugal Unit [LCU] makes it and is always running"));
         look(mc);
 
         director.step("platline: follow the advice", 200, () -> MultiblockShots.server(level -> {
@@ -97,32 +64,36 @@ final class PlatlineShots {
             line.upgradeInertReactor();
         }));
         director.check("the better reactor is formed", 10000, this::isFormed);
-        warp("settle", 3000);
+        trial.warp("settle", 3000);
         measure("with a better reactor");
-        check("following its advice makes more ruthenium", () -> rates.get("Ruthenium") > before.get("Ruthenium") * 1.5);
+        trial.verify("following its advice makes more ruthenium", () -> rates.get("Ruthenium") > before.get("Ruthenium") * 1.5);
 
         director.step("platline: the chlorine isn't used any more", 200, () -> MultiblockShots.server(level -> line.stopUsingChlorine()));
-        warp("fill up", 3000);
+        trial.warp("fill up", 3000);
         measure("with too much chlorine");
-        check("the lens says that the chlorine has nowhere to go", () -> says("Electrolyzer has no room for its Chlorine", "is full")
-                && marked("chlorine"));
-        director.step("platline: close a side", 200, () -> MultiblockShots.server(level -> line.takeOnOutputSide(false)));
-        warp("fill the hatch", 6000);
+        trial.verify("the lens says that the chlorine has nowhere to go", () -> trial.says("Electrolyzer II has no room for its Chlorine", "is full", "Nothing takes it from there"));
+        director.step("platline: close a side", 200, () -> MultiblockShots.server(level -> {
+            line.useChlorineAgain();
+            line.takeOnOutputSide(false);
+            line.fillOutputs(GTMaterials.HydrochloricAcid);
+        }));
+        // Until what is left in the drawers is used up as well.
+        trial.warp("fill the hatch", 3000);
         measure("with a tank that takes nothing on that side");
-        check("the lens says that a pipe brings nothing", () -> says("has no room for its Hydrogen", "only brings nothing",
-                "whether the Super Tank III takes it on that side"));
+        trial.verify("the lens says that a pipe brings nothing", () -> trial.says("Distillation Tower [DT] makes it, but has no room for its Hydrochloric Acid",
+                "Fluid Pipe brings nothing", "whether the Super Tank III takes it on that side"));
 
         director.step("platline: far too much hydrogen", 200, () -> MultiblockShots.server(level -> {
             line.takeOnOutputSide(true);
             line.fillHydrogen();
+            line.fillOutputs(GTMaterials.Hydrogen);
         }));
-        warp("lock up", 3000);
+        trial.warp("lock up", 3000);
         measure("with a full hydrogen tank");
-        check("the lens says that the hydrogen has nowhere to go", () -> report.findings().size() <= MOST_CAUSES
-                && says("has no room for its Hydrogen", "Make room in the Super Tank") && marked("hydrogen"));
+        trial.verify("the lens says that the hydrogen has nowhere to go", () -> trial.report().findings().size() <= MOST_CAUSES
+                && trial.says("has no room for its Hydrogen", "Make room in the Super Tank") && trial.marked(line.places.get("hydrogen")));
         director.step("platline: remove", 200, () -> MultiblockShots.server(level -> {
-            ticking = false;
-            line.rig.remove();
+            trial.remove();
         }));
     }
 
@@ -132,70 +103,24 @@ final class PlatlineShots {
         return formed[0];
     }
 
-    private void check(String name, BooleanSupplier holds) {
-        director.step("platline: check", 0, () -> director.verify(name, report != null && holds.getAsBoolean()));
-    }
-
-    /** All in one of the findings. */
-    private boolean says(String... parts) {
-        return report.findings().stream().map(finding -> String.join("\n", finding.steps().stream().map(step -> step.text().getString()).toList()))
-                .anyMatch(finding -> Stream.of(parts).allMatch(finding::contains));
-    }
-
-    private boolean marked(String name) {
-        BlockPos pos = line.places.get(name);
-        return report.sections().stream().flatMap(section -> section.rows().stream()).anyMatch(row -> row.pos().equals(pos)
-                && row.state() == MachineReport.SlotState.MISSING) || report.findings().size() > 1;
-    }
-
-    /** Lets time pass faster. */
-    private void warp(String name, int ticks) {
-        int[] left = {ticks};
-        director.waitUntil("platline: " + name, 100, () -> {
-            MultiblockShots.server(level -> {
-                for (int i = 0; i < AT_ONCE && left[0] > 0; i++, left[0]--) {
-                    level.getServer().tickServer(() -> false);
-                }
-            });
-            return left[0] <= 0;
-        });
-    }
-
-    private void measure(String name) {
-        director.step("platline: watch", 100, () -> MultiblockShots.server(level -> {
-            worked.clear();
-            spent = 0;
-            made = line.made();
-            watch = LineWatch.start(line.rig.player(), line.places.get("inert reactor"));
-        }));
-        warp("watch " + name, WATCH_TICKS);
-        director.step("platline: report " + name, 100, () -> MultiblockShots.server(level -> {
-            int ticks = watch.ticks();
-            long start = System.nanoTime();
-            report = watch.report().tidy();
-            long reporting = System.nanoTime() - start;
-            List<String> mismatches = line.rig.mismatches(watch);
-            watch.stop();
-            watch = null;
-            LineRig.log("the platinum line " + name, report);
-            LOG.info("[shots] line: the platinum line has {} nodes and {} links; watching costs {} us a tick, a report {} us", report.sections()
-                    .stream().mapToInt(section -> section.rows().size()).sum(), line.rig.pipes(), spent / ticks / 1000, reporting / 1000);
+    private void measure(String how) {
+        director.step("platline: weigh", 100, () -> MultiblockShots.server(level -> made = line.made()));
+        trial.watch(how, () -> line.places.get("inert reactor"), WATCH_TICKS);
+        director.step("platline: compare " + how, 0, () -> MultiblockShots.server(level -> {
             Map<String, Long> now = line.made();
             rates = new TreeMap<>();
-            now.forEach((metal, amount) -> rates.put(metal, (amount - made.get(metal)) * 1200.0 / ticks));
+            now.forEach((metal, amount) -> rates.put(metal, (amount - made.get(metal)) * 1200.0 / trial.ticks()));
             LOG.info("[shots] line: made a minute: {}", rates);
-            director.verify("platline " + name + ": the counts add up " + mismatches, mismatches.isEmpty());
             List<String> wrong = new ArrayList<>();
             line.machines.forEach((machine, pos) -> {
-                double really = 100.0 * worked.getOrDefault(pos, 0) / ticks;
-                String shown = report.sections().get(0).rows().stream().filter(row -> row.pos().equals(pos)).findFirst()
-                        .map(row -> row.value().getString()).orElse("missing");
+                double really = trial.worked(pos);
+                String shown = trial.rows().filter(row -> row.pos().equals(pos)).findFirst().map(row -> row.value().getString()).orElse("missing");
                 LOG.info("[shots]   {} runs {}%, the lens says {}", machine, Math.round(really), shown);
                 if (shown.equals("missing") || Math.abs(Double.parseDouble(shown.replaceAll("[^0-9]", "")) - really) > 2) {
                     wrong.add(machine);
                 }
             });
-            director.verify("platline " + name + ": every machine runs as much as the lens says " + wrong, wrong.isEmpty());
+            director.verify("platline " + how + ": every machine runs as much as the lens says " + wrong, wrong.isEmpty());
         }));
     }
 

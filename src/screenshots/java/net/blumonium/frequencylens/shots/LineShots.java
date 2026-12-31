@@ -50,9 +50,9 @@ final class LineShots {
     private static final int COLUMNS = 3;
 
     /** A is crushed to B in 5 seconds, and B pressed to C in 2. */
-    private static final Item A = Items.NAUTILUS_SHELL;
-    private static final Item B = Items.SCUTE;
-    private static final Item C = Items.DISC_FRAGMENT_5;
+    static final Item A = Items.NAUTILUS_SHELL;
+    static final Item B = Items.SCUTE;
+    static final Item C = Items.DISC_FRAGMENT_5;
     /** 32 at once, every 2 seconds. */
     private static final Item BULK = Items.POPPED_CHORUS_FRUIT;
     /** Washed in a bucket of water, for 5 seconds. */

@@ -145,7 +145,8 @@ final class LineAnalysis {
                 continue;
             }
             Chain chain = new Chain();
-            explain(node, chain, new HashSet<>(), Lead.FIRST);
+            boolean alone = last.stream().noneMatch(other -> other != node && name(other).getString().equals(name(node).getString()));
+            explain(node, chain, new HashSet<>(), alone ? Lead.FIRST : Lead.ONE);
             // Machines side by side often share a cause; it is told once.
             if (chains.size() < MAX_FINDINGS && chains.stream().noneMatch(other -> other.culprits.equals(chain.culprits))) {
                 chains.add(chain);
@@ -361,7 +362,7 @@ final class LineAnalysis {
                     chain.places.add(ending.at());
                 }
             }
-            chain.step(icon(from), text("plenty", name(from), link.piped ? link.name : text("connection"), rate(moved, fluid)));
+            chain.step(icon(from), plenty(from, link.piped ? link.name : text("connection"), moved, fluid));
             // The pipe may be busy with other things as well.
             double all = from.out.of(stuff -> stuff.isFluid() == fluid) / seconds;
             chain.step(Icon.of(link.icon), moved == 0 ? text("moves_none", name(to))
@@ -369,9 +370,13 @@ final class LineAnalysis {
             return;
         }
         // Through more than one kind of pipe.
-        chain.step(icon(from), text("plenty", name(from), text("connection"), rate(moved, fluid)));
+        chain.step(icon(from), plenty(from, text("connection"), moved, fluid));
         chain.step(Icon.NONE, moved == 0 ? text("moves_none", name(to)) : text("moves_slow"));
         chain.blame(from);
+    }
+
+    private Component plenty(LineNode from, Component link, long moved, boolean fluid) {
+        return moved == 0 ? text("plenty_none", name(from), link) : text("plenty", name(from), link, rate(moved, fluid));
     }
 
     // ---- towards what should use a product
@@ -456,18 +461,11 @@ final class LineAnalysis {
         List<Section> sections = new ArrayList<>();
         for (Kind kind : List.of(Kind.MACHINE, Kind.BUFFER, Kind.END, Kind.OTHER)) {
             List<Row> rows = new ArrayList<>();
-            if (kind == Kind.MACHINE) {
-                machines(culprits, rows);
-            }
-            for (LineNode node : line.nodes.values()) {
-                if (node.kind != kind || node.junction || node.gone) {
-                    continue;
-                }
-                if (kind == Kind.BUFFER) {
-                    buffer(node, culprits, rows);
-                } else if (kind != Kind.MACHINE) {
-                    passage(node, culprits, rows);
-                }
+            switch (kind) {
+                case MACHINE -> machines(culprits, rows);
+                case BUFFER -> buffers(culprits, rows);
+                default -> line.nodes.values().stream().filter(node -> node.kind == kind && !node.junction && !node.gone)
+                        .forEach(node -> passage(node, culprits, rows));
             }
             // What holds the line back is on top; the rest stays where it is, so it can be read while it changes.
             rows.sort(Comparator.comparing(row -> row.state() != SlotState.MISSING));
@@ -547,10 +545,36 @@ final class LineAnalysis {
                 .map(Map.Entry::getKey).toList();
     }
 
-    private void buffer(LineNode node, Set<LineNode> culprits, List<Row> rows) {
+    /** One kind of thing in a storage, or nothing in it. */
+    private record Held(LineNode node, @Nullable Stuff stuff, Component amount, Component trend, SlotState state) {
+        /** What has to be the same for two of them to share a row. */
+        List<Object> looks() {
+            return List.of(node.name.getString(), stuff == null ? "" : stuff, amount.getString(), trend.getString(), state);
+        }
+    }
+
+    /** Storages that hold the same and do the same are one row, as with the machines. */
+    private void buffers(Set<LineNode> culprits, List<Row> rows) {
+        Map<List<Object>, List<Held>> alike = new LinkedHashMap<>();
+        for (LineNode node : line.nodes.values()) {
+            if (node.kind == Kind.BUFFER && !node.gone) {
+                held(node, culprits).forEach(held -> alike.computeIfAbsent(held.looks(), key -> new ArrayList<>()).add(held));
+            }
+        }
+        for (List<Held> same : alike.values()) {
+            Held held = same.get(0);
+            LineNode node = held.node;
+            Component name = same.size() == 1 ? node.name : Component.translatable("frequencylens.amount.item", same.size(), node.name);
+            rows.add(held.stuff == null ? new Row(icon(node), name, held.trend, Component.empty(), held.state, node.pos())
+                    : new Row(held.stuff.icon(), held.stuff.name(), held.amount, text("row.in", name, held.trend), held.state, node.pos()));
+        }
+    }
+
+    private List<Held> held(LineNode node, Set<LineNode> culprits) {
+        List<Held> all = new ArrayList<>();
         List<Stuff> kinds = interesting(node);
         if (kinds.isEmpty()) {
-            rows.add(new Row(icon(node), node.name, text(node.buffer.isEmpty() ? "row.empty" : "row.unused"), Component.empty(), SlotState.OK, node.pos()));
+            all.add(new Held(node, null, Component.empty(), text(node.buffer.isEmpty() ? "row.empty" : "row.unused"), SlotState.OK));
         }
         boolean fed = !graph.neighbours(node, false, null).isEmpty();
         for (Stuff stuff : kinds) {
@@ -564,9 +588,9 @@ final class LineAnalysis {
             SlotState state = culprits.contains(node) ? SlotState.MISSING
                     // Full is only bad for something that wants to put more in, and empty when it isn't meant to pass everything on.
                     : !room && fed || left > 0 && left < SOON_SECONDS ? SlotState.SHORT : SlotState.OK;
-            rows.add(new Row(stuff.icon(), stuff.name(), Component.literal(amount(amount, stuff.isFluid())),
-                    text("row.in", node.name, trend), state, node.pos()));
+            all.add(new Held(node, stuff, Component.literal(amount(amount, stuff.isFluid())), trend, state));
         }
+        return all;
     }
 
     /** An end or an unknown block: what comes out of it, and what goes in. */

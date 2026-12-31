@@ -31,7 +31,7 @@ import java.util.Set;
  * line that is too long loses its far ends. Never loads a chunk.
  */
 final class LineSurvey {
-    static final int MAX_NODES = 128;
+    static final int MAX_NODES = 512;
 
     private final Line line;
     private final ServerPlayer player;
@@ -210,7 +210,8 @@ final class LineSurvey {
             Outlet outlet = place.outlet();
             LineNode end = add(outlet.end());
             if (end != null) {
-                link.endings.add(new Ending(end, place.pipe(), !outlet.out(), outlet.fluid(), 0));
+                link.endings.add(new Ending(end, place.pipe(), !outlet.out(), outlet.fluid(), 0,
+                        against(end, place.pipe(), outlet.side(), !outlet.out())));
                 count(place.pipe(), outlet.side(), true, end.in);
                 count(place.pipe(), outlet.side(), false, end.out);
             }
@@ -237,7 +238,8 @@ final class LineSurvey {
         if (node == null) {
             return;
         }
-        link.endings.add(new Ending(node, end.pipe(), end.source(), end.fluid(), end.limit()));
+        link.endings.add(new Ending(node, end.pipe(), end.source(), end.fluid(), end.limit(),
+                against(node, end.pipe(), end.side(), end.source())));
         // Both ways, as some blocks do what the pipe's setting doesn't tell.
         count(end.pipe(), end.side(), true, node.in);
         count(end.pipe(), end.side(), false, node.out);
@@ -285,6 +287,17 @@ final class LineSurvey {
         count(pos, outlet.side(), outlet.out(), outlet.out() ? node.out : end.out);
         count(pos, outlet.side(), outlet.out(), outlet.out() ? end.in : node.in);
         line.links.add(link);
+    }
+
+    /** Counts what goes into a node where the pipe is set to take from it, and the reverse. */
+    @Nullable
+    private Tally against(LineNode node, BlockPos pipe, @Nullable Direction side, boolean source) {
+        if (side == null) {
+            return null;
+        }
+        Tally tally = node.passed(new LineFlows.Port(pipe, side, source));
+        count(pipe, side, source, tally);
+        return tally;
     }
 
     private void count(BlockPos pos, @Nullable Direction side, boolean out, Tally tally) {

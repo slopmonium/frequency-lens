@@ -8,6 +8,10 @@ import com.gregtechceu.gtceu.common.machine.multiblock.part.ItemBusPartMachine;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 
+import net.minecraft.world.level.material.Fluid;
+import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.fluids.capability.IFluidHandler;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -45,6 +49,17 @@ final class LineMultiblock {
     List<LineRig.Face> fluids(IO io) {
         return parts(FluidHatchPartMachine.class).stream().filter(hatch -> hatch.tank.getHandlerIO() == io)
                 .map(LineMultiblock::face).toList();
+    }
+
+    /** Fills the output hatches that hold a fluid, as if it had been without a way out for long. */
+    void fillOutputs(Fluid fluid) {
+        for (FluidHatchPartMachine hatch : parts(FluidHatchPartMachine.class)) {
+            for (int tank = 0; hatch.tank.getHandlerIO() == IO.OUT && tank < hatch.tank.getTanks(); tank++) {
+                if (hatch.tank.getFluidInTank(tank).getFluid() == fluid) {
+                    hatch.tank.fillInternal(new FluidStack(fluid, hatch.tank.getTankCapacity(tank)), IFluidHandler.FluidAction.EXECUTE);
+                }
+            }
+        }
     }
 
     private static LineRig.Face face(MetaMachine part) {

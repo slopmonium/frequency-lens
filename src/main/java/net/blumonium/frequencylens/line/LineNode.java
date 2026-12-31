@@ -6,6 +6,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 
 /** One thing in a line that isn't a pipe, with what the pipes brought and took since the watch began. */
@@ -41,6 +43,8 @@ public final class LineNode {
     /** What went into it, and what came out of it. */
     public final Tally in = new Tally();
     public final Tally out = new Tally();
+    /** The same for each place where pipes meet it, only for those that need to know. */
+    private final Map<LineFlows.Port, Tally> passed = new HashMap<>();
     /** Whether what goes in and out can be counted. */
     public final boolean measured;
     /** Where pipes of two kinds meet. Everything passes through at once, so it is never shown. */
@@ -100,6 +104,11 @@ public final class LineNode {
 
     private static Key key(BlockPos pos, @Nullable Direction face) {
         return new Key(pos.immutable(), face);
+    }
+
+    /** What moved through one place, kept for as long as the node is. */
+    Tally passed(LineFlows.Port port) {
+        return passed.computeIfAbsent(port, key -> new Tally());
     }
 
     public BlockPos pos() {

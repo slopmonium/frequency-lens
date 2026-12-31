@@ -220,8 +220,14 @@ public final class ShotDirector {
             return;
         }
         if ("platline".equals(System.getProperty("frequencylens.shots"))) {
-            // -Pshots=platline: just big lines.
+            // -Pshots=platline: just a platinum line.
             new MultiblockShots(this).planPlatline();
+            step("quit", 1500, mc::stop);
+            return;
+        }
+        if ("bigline".equals(System.getProperty("frequencylens.shots"))) {
+            // -Pshots=bigline: just lines with very many machines.
+            new MultiblockShots(this).planBigLine();
             step("quit", 1500, mc::stop);
             return;
         }

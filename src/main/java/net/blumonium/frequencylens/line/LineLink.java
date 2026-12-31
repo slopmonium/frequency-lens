@@ -3,6 +3,7 @@ package net.blumonium.frequencylens.line;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -26,7 +27,17 @@ public final class LineLink {
      * @param at     the block that does the moving there
      * @param source whether the node gives to the link, rather than getting from it
      * @param limit  the most that can be moved there, in items or millibuckets a second; 0 when not known
+     * @param against what moved there the other way than {@code source} says, as some blocks do so whatever the
+     *                pipe's setting is; null where that can't be
      */
-    public record Ending(LineNode node, BlockPos at, boolean source, boolean fluid, double limit) {
+    public record Ending(LineNode node, BlockPos at, boolean source, boolean fluid, double limit, @Nullable Tally against) {
+        Ending(LineNode node, BlockPos at, boolean source, boolean fluid, double limit) {
+            this(node, at, source, fluid, limit, null);
+        }
+
+        /** Whether things really went both ways. */
+        boolean isBothWays() {
+            return against != null && against.of(stuff -> stuff.isFluid() == fluid) > 0;
+        }
     }
 }

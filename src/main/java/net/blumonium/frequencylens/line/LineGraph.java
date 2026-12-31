@@ -39,9 +39,7 @@ final class LineGraph {
             for (Ending ending : link.endings) {
                 LineNode node = ending.node();
                 its.computeIfAbsent(new Role(ending.source(), ending.fluid()), key -> new LinkedHashSet<>()).add(node);
-                // Whatever the pipe's settings say: it does so.
-                if (node.kind != Kind.MACHINE && !node.junction && (ending.source() ? node.in : node.out)
-                        .of(stuff -> stuff.isFluid() == ending.fluid()) > 0) {
+                if (node.kind != Kind.MACHINE && !node.junction && ending.isBothWays()) {
                     its.computeIfAbsent(new Role(!ending.source(), ending.fluid()), key -> new LinkedHashSet<>()).add(node);
                 }
             }
