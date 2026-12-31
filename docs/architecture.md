@@ -13,6 +13,7 @@ Paths are relative to `src/main/java/net/blumonium/frequencylens`.
 - [Activity arrows](#activity-arrows)
 - [GregTech face grid](#gregtech-face-grid)
 - [Multiblock Lens](#multiblock-lens)
+- [Line Lens](#line-lens)
 - [EMI](#emi)
 
 ## Lens data
@@ -199,6 +200,43 @@ GregTech often doesn't say so. These rules are repeated in classes of their own:
 
 The slowest check in the in-game tests took about 5 ms for a structure and 35 ms for a recipe search,
 which only runs on a click.
+
+## Line Lens
+
+*`line/`, `compat/pipez/`, `compat/ae2/Ae2Lines`, `compat/gtceu/multiblock/GregTechLines`, `mixin/pipez/`,
+`mixin/gtceu/`*
+
+A `Line` is a graph. Its nodes are machines, storages, ends and other blocks; its links are pipe networks and direct
+connections such as a conveyor.
+
+**Finding it** (`LineSurvey`). Starting at the clicked block, it follows every link to the next nodes, nearest first. Each
+mod has a `LineProvider` that knows its pipes, machines and covers. No chunk is ever loaded. The survey is repeated every
+10 seconds, or as soon as a block of the line is gone, and nodes that are still there keep their counts. A line has at most 512
+nodes.
+
+**Counting** (`LineFlows`). Mixins report each real move together with the block and side it went through, so every end of
+a pipe has its own count:
+
+| What moves | Where it is counted |
+|---|---|
+| Pipez pipes | The handlers that `ItemPipeType` and `FluidPipeType` move between are wrapped while they are watched |
+| GregTech item pipes | `ItemNetHandler`, on the way in and out |
+| GregTech fluid pipes | `PipeTankList` on the way in, and `FluidPipeBlockEntity` on the way out |
+| Conveyors, pumps and automatic output | The neighbour's handler, as for Pipez |
+| Ender Links | The channel's total before and after `transfer()`, as for the activity arrows |
+
+**Machines** (`MachineProbe`). Every tick it is noted whether a machine works and, if not, whether it lacks ingredients,
+room or power, using the same checks as the Multiblock Lens.
+
+**Finding the cause** (`LineAnalysis`). It starts at the machines at the end of the line, since only they decide how much
+comes out. One that waits for something leads to where that comes from, and so on, until something doesn't wait.
+`LineGraph` answers which nodes pass things on to which, from the pipes' settings and from what really moved at each
+connection. `LineNames` tells machines of a kind apart by what they make.
+
+**Performance.** While no line is watched, each hook stops after one quick check. IDLE_COST
+
+**Compatibility.** Every injection is optional, as with the activity arrows. If an update moves a hooked method, what goes
+through it is no longer counted.
 
 ## EMI
 

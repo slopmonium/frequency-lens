@@ -14,7 +14,6 @@ import com.gregtechceu.gtceu.common.data.machines.GTAEMachines;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.ItemBusPartMachine;
 import com.gregtechceu.gtceu.data.recipe.builder.GTRecipeBuilder;
 import com.mojang.logging.LogUtils;
-import net.blumonium.frequencylens.FrequencyLens;
 import net.blumonium.frequencylens.client.multiblock.LineReportScreen;
 import net.blumonium.frequencylens.client.multiblock.LineState;
 import net.blumonium.frequencylens.line.LineReport;
@@ -24,7 +23,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -144,8 +142,7 @@ final class LineShots {
     private void screen(Minecraft mc, Line line, int x, String file) {
         director.step("line: go there", 300, () -> {
             mc.setScreen(null);
-            MultiblockShots.server(level -> level.getServer().getPlayerList().getPlayers().get(0)
-                    .setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(FrequencyLens.LINE_LENS.get())));
+            MultiblockShots.holdLineLens();
             mc.player.getAbilities().flying = true;
             director.teleport(line.at(x, 1, -4), -5.0F, 25.0F);
         });

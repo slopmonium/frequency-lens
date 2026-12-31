@@ -89,8 +89,16 @@ a demo world, drives the real client, logs PASS/FAIL checks and takes screenshot
 xvfb-run -s "-screen 0 1600x900x24 +extension GLX" ./gradlew runScreenshots
 ```
 
-Add `-Pshots=multiblock` to run only the Multiblock Lens part, `-Pshots=audit` for only its checks
-of single machines and hatches, or `-Pshots=bottleneck` for only its checks of running machines. Each uses its own directory, such as `run-screenshots-multiblock`.
+To run only one part, in a directory of its own such as `run-screenshots-line`, add one of these:
+
+| Option | Part |
+|---|---|
+| `-Pshots=multiblock` | Everything for the Multiblock Lens and the Line Lens |
+| `-Pshots=audit` | Single machines and hatches, running machines and lines |
+| `-Pshots=bottleneck` | Running machines |
+| `-Pshots=line` | The Line Lens on small lines |
+| `-Pshots=platline` | The Line Lens on a platinum line |
+| `-Pshots=bigline` | The Line Lens on lines of 160 and more machines |
 
 To finish sooner, the tests run in a flat world with the lowest graphics settings. `-Pscenery` brings back hills
 and better graphics; use it to make new pictures for these pages. Development runs also load ModernFix,
@@ -106,12 +114,14 @@ FerriteCore and Radium, which many modpacks have; `-Pplain` leaves them out.
 | AE2 | Two tunnels on one cable bus link separately, buried tunnels are highlighted, and a tunnel without a frequency leaves the lens alone |
 | Activity arrows | Drawers filling, emptying, both and idle; two Ender Drawers on one frequency; a storage controller; and GregTech tanks sharing a fluid channel |
 | Multiblock Lens | Wrong, missing and extra blocks; a missing hatch; the report for each kind of recipe problem; a generator with a full dynamo hatch, no lubricant and a blocked intake; the special needs of single machines and hatches (`AuditShots`); data hatches and data banks (`DataHatchShots`); running generators, boilers and other machines that are each held back by something else (`BottleneckShots`); cleanrooms of random sizes with random blocks broken; and every GregTech multiblock compared with GregTech's own check, whole and with random blocks broken |
+| Line Lens | Small production lines that run side by side, each held back by something else: the cause it names, the block it marks, and whether everything it counted matches what the storages gained and lost (`LineShots`) |
+| Large lines | GregTech's platinum line with its real recipes, and 160 machines on shared pipes: how much every machine runs compared with a count made without the lens, whether following its advice helps, and what watching costs (`PlatlineShots`, `BigLineShots`) |
 
 The images in `docs/screenshots` are cropped from its output.
 
 ## Item icons
 
-`tools/gen_lens_icons.py` draws both lenses from one shape. Run it after changing a colour or the shape:
+`tools/gen_lens_icons.py` draws the lenses from one shape. Run it after changing a colour or the shape:
 
 ```bash
 python3 tools/gen_lens_icons.py

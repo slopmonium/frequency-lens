@@ -6,6 +6,7 @@ Every integration is optional and turns on by itself when the mod is installed.
 
 - [GregTech CEu Modern](#gregtech-ceu-modern)
 - [Applied Energistics 2](#applied-energistics-2)
+- [Pipez](#pipez)
 - [EMI](#emi)
 
 ## GregTech CEu Modern
@@ -46,6 +47,10 @@ Ender Drawers don't use the grid. They have one frequency per block, so you can 
 With GregTech installed you can also craft the [Multiblock Lens](multiblock-lens.md), which finds problems
 with multiblock machines.
 
+### Line Lens
+
+The [Line Lens](line-lens.md) also needs GregTech. It watches a whole production line and finds what holds it back.
+
 ## Applied Energistics 2
 
 *Requires 15.x. The StarT fork of AE2 also works.*
@@ -64,6 +69,12 @@ cable bus is on another frequency. Right: the other two tunnels on 1A2B show thr
 - P2P tunnels hold nothing, so item and fluid searches skip them.
 - AE2 frequencies belong to one ME network. If a separate network happens to use the same four-digit
   frequency, its tunnels are highlighted too.
+
+## Pipez
+
+*Requires 1.2.x.*
+
+The [Line Lens](line-lens.md) follows item, fluid and universal pipes, and counts what they move.
 
 ## EMI
 

@@ -378,6 +378,9 @@ final class BottleneckShots {
                 .EUt(GTValues.VA[tier]).duration(100);
         rest.accept(builder);
         GTRecipe recipe = builder.buildRawRecipe();
+        if (recipes.stream().anyMatch(other -> other.getId().equals(recipe.getId()))) {
+            return;
+        }
         type.getLookup().addRecipe(recipe);
         recipes.add(recipe);
     }

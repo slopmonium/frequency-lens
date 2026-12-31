@@ -3,12 +3,9 @@ package net.blumonium.frequencylens.shots;
 import com.gregtechceu.gtceu.api.data.chemical.material.Material;
 import com.gregtechceu.gtceu.common.data.GTMaterials;
 import com.mojang.logging.LogUtils;
-import net.blumonium.frequencylens.FrequencyLens;
 import net.blumonium.frequencylens.client.multiblock.LineReportScreen;
 import net.blumonium.frequencylens.line.LineWatcher;
 import net.minecraft.client.Minecraft;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.item.ItemStack;
 import org.slf4j.Logger;
 
 import java.util.ArrayList;
@@ -137,7 +134,7 @@ final class PlatlineShots {
     /** As a player would. */
     private void look(Minecraft mc) {
         director.step("platline: hold the lens", 300, () -> {
-            MultiblockShots.server(level -> line.rig.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(FrequencyLens.LINE_LENS.get())));
+            MultiblockShots.holdLineLens();
             mc.player.getAbilities().flying = true;
             director.teleport(line.places.get("inert reactor").offset(0, 0, -4), 0.0F, 10.0F);
         });

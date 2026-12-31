@@ -56,6 +56,7 @@ import java.util.function.Consumer;
 
 /** The Multiblock Lens part of the harness: a broken blast furnace, repaired step by step, then its recipes. */
 final class MultiblockShots {
+    private static final int LINE_LENS_SLOT = 4;
     private static final Logger LOG = LogUtils.getLogger();
 
     private final ShotDirector director;
@@ -658,6 +659,13 @@ final class MultiblockShots {
     }
 
     // ---- helpers ---------------------------------------------------------------------------------
+
+    /** In a slot of its own, as the other lenses are still needed. */
+    static void holdLineLens() {
+        server(level -> level.getServer().getPlayerList().getPlayers().get(0).getInventory()
+                .setItem(LINE_LENS_SLOT, new ItemStack(FrequencyLens.LINE_LENS.get())));
+        Minecraft.getInstance().player.getInventory().selected = LINE_LENS_SLOT;
+    }
 
     static void server(Consumer<ServerLevel> action) {
         var server = Minecraft.getInstance().getSingleplayerServer();

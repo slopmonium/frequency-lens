@@ -1,12 +1,10 @@
 package net.blumonium.frequencylens.shots;
 
-import net.blumonium.frequencylens.FrequencyLens;
 import net.blumonium.frequencylens.client.multiblock.LineReportScreen;
 import net.blumonium.frequencylens.line.LineReport;
 import net.blumonium.frequencylens.line.LineWatcher;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
@@ -104,7 +102,7 @@ final class BigLineShots {
     /** As a player would. */
     private void look(Minecraft mc) {
         director.step("big line: hold the lens", 300, () -> {
-            MultiblockShots.server(level -> line.rig.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(FrequencyLens.LINE_LENS.get())));
+            MultiblockShots.holdLineLens();
             mc.player.getAbilities().flying = true;
             director.teleport(line.macerators.get(0).offset(0, 0, -3), 0.0F, 10.0F);
         });
