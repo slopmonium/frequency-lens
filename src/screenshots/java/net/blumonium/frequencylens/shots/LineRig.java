@@ -61,6 +61,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 import java.util.function.Function;
+import java.util.function.IntSupplier;
 
 /** Builds a production line out of machines, storages and pipes, keeps it going, and takes it away again. */
 final class LineRig {
@@ -184,11 +185,11 @@ final class LineRig {
     }
 
     /** Keeps a tank from getting below a level. */
-    void refill(BlockPos pos, FluidStack fluid, int level) {
+    void refill(BlockPos pos, FluidStack fluid, IntSupplier level) {
         fed.add(pos);
         every(5, () -> {
             if (this.level.getBlockEntity(pos).getCapability(ForgeCapabilities.FLUID_HANDLER)
-                    .map(tank -> tank.getFluidInTank(0).getAmount() < level).orElse(false)) {
+                    .map(tank -> tank.getFluidInTank(0).getAmount() < level.getAsInt()).orElse(false)) {
                 insert(pos, fluid);
             }
         });

@@ -1,5 +1,6 @@
 package net.blumonium.frequencylens.shots;
 
+import com.gregtechceu.gtceu.api.data.chemical.material.Material;
 import com.gregtechceu.gtceu.common.data.GTMaterials;
 import com.mojang.logging.LogUtils;
 import net.blumonium.frequencylens.FrequencyLens;
@@ -14,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Supplier;
 
 /**
  * GregTech's whole platinum line, from purified chalcopyrite to the six metals, with its real recipes. What the lens
@@ -72,29 +74,37 @@ final class PlatlineShots {
         trial.warp("fill up", 3000);
         measure("with too much chlorine");
         trial.verify("the lens says that the chlorine has nowhere to go", () -> trial.says("Electrolyzer II has no room for its Chlorine", "is full", "Nothing takes it from there"));
-        director.step("platline: close a side", 200, () -> MultiblockShots.server(level -> {
+        director.step("platline: far too much hydrogen", 200, () -> MultiblockShots.server(level -> {
             line.useChlorineAgain();
-            line.takeOnOutputSide(false);
-            line.fillOutputs(GTMaterials.HydrochloricAcid);
+            line.fillHydrogen();
         }));
+        trial.warp("run dry", 6000);
+        director.step("platline: go on", 100, () -> MultiblockShots.server(level -> line.blockHydrogenMakers()));
+        trial.warp("lock up", 3000);
+        measure("with a full hydrogen tank");
+        trial.verify("the lens says that the hydrogen has nowhere to go", () -> trial.report().findings().size() <= MOST_CAUSES
+                && trial.says("has no room for its Hydrogen", "Make room in the Super Tank") && trial.marked(line.places.get("hydrogen")));
+
+        director.step("platline: close a side", 200, () -> MultiblockShots.server(level -> {
+            line.relieveHydrogen();
+            line.takeOnOutputSide(false);
+        }));
+        fillOutputs(() -> GTMaterials.HydrochloricAcid);
         // Until what is left in the drawers is used up as well.
         trial.warp("fill the hatch", 3000);
         measure("with a tank that takes nothing on that side");
         trial.verify("the lens says that a pipe brings nothing", () -> trial.says("Distillation Tower [DT] makes it, but has no room for its Hydrochloric Acid",
                 "Fluid Pipe brings nothing", "whether the Super Tank III takes it on that side"));
-
-        director.step("platline: far too much hydrogen", 200, () -> MultiblockShots.server(level -> {
-            line.takeOnOutputSide(true);
-            line.fillHydrogen();
-            line.fillOutputs(GTMaterials.Hydrogen);
-        }));
-        trial.warp("lock up", 3000);
-        measure("with a full hydrogen tank");
-        trial.verify("the lens says that the hydrogen has nowhere to go", () -> trial.report().findings().size() <= MOST_CAUSES
-                && trial.says("has no room for its Hydrogen", "Make room in the Super Tank") && trial.marked(line.places.get("hydrogen")));
         director.step("platline: remove", 200, () -> MultiblockShots.server(level -> {
             trial.remove();
         }));
+    }
+
+    /** Fills the hatches that can't get rid of a fluid, once some of it is in them. */
+    private void fillOutputs(Supplier<Material> fluid) {
+        trial.warp("back up", 3000);
+        director.step("platline: fill the hatches", 0, () -> MultiblockShots.server(level ->
+                director.verify("hatches with " + fluid.get().getName() + " are backed up", line.fillOutputs(fluid.get()) > 0)));
     }
 
     private boolean isFormed() {

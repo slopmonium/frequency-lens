@@ -175,7 +175,7 @@ public final class ShotDirector {
         try {
             done = current.action().getAsBoolean();
         } catch (Throwable t) {
-            LOG.error("[shots] step '{}' failed", current.name(), t);
+            LOG.error("[shots] CHECK FAIL: step \'{}\' failed", current.name(), t);
             done = true;
         }
         if (done) {

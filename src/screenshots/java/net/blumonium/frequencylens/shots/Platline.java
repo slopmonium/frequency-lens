@@ -14,9 +14,13 @@ import com.gregtechceu.gtceu.common.machine.multiblock.part.EnergyHatchPartMachi
 import com.gregtechceu.gtceu.common.machine.multiblock.part.FluidHatchPartMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.ItemBusPartMachine;
 import com.gregtechceu.gtceu.common.machine.storage.QuantumTankMachine;
+import de.maxhenkel.pipez.blocks.PipeBlock;
+import de.maxhenkel.pipez.blocks.tileentity.PipeTileEntity;
 import net.blumonium.frequencylens.shots.LineRig.Face;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
+import net.minecraftforge.fluids.capability.IFluidHandler;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -39,6 +43,8 @@ final class Platline {
     /** Not to the top, as what is left over has to go back in. */
     private static final int TANK_LEVEL = 4_000_000;
 
+    /** Those that are kept at another level. */
+    private final Map<String, Integer> tankLevels = new HashMap<>();
     private final Map<BlockPos, Integer> facesUsed = new HashMap<>();
 
     Platline(LineRig rig) {
@@ -167,17 +173,45 @@ final class Platline {
 
     /** A super tank takes nothing on its output side, unless that is allowed. The distillation tower's acid ends there. */
     void takeOnOutputSide(boolean takes) {
-        ((QuantumTankMachine) MetaMachine.getMachine(rig.level, places.get("hydrochloric acid"))).setAllowInputFromOutputSideFluids(takes);
+        BlockPos tank = places.get("hydrochloric acid");
+        ((QuantumTankMachine) MetaMachine.getMachine(rig.level, tank)).setAllowInputFromOutputSideFluids(takes);
+        // Pipes remember what they are connected to until something next to them changes.
+        for (Direction side : Direction.values()) {
+            if (rig.level.getBlockState(tank.relative(side)).getBlock() instanceof PipeBlock) {
+                PipeTileEntity.markPipesDirty(rig.level, tank.relative(side));
+            }
+        }
+    }
+
+    /** Both reactors that make hydrogen. */
+    private Stream<LineMultiblock> hydrogenMakers() {
+        return multiblocks.stream().filter(multiblock -> multiblock.controller.equals(machines.get("inert reactor"))
+                || multiblock.controller.equals(machines.get("rarest reactor")));
+    }
+
+    void blockHydrogenMakers() {
+        hydrogenMakers().forEach(multiblock -> {
+            multiblock.blockOutputs(GTMaterials.Hydrogen.getFluid());
+            multiblock.setRunning(true);
+        });
     }
 
     /** A mistake that is easy to make: the hydrogen left over then has nowhere to go. */
     void fillHydrogen() {
-        rig.refill(places.get("hydrogen"), GTMaterials.Hydrogen.getFluid(1_000_000), Integer.MAX_VALUE);
+        // What uses hydrogen has to run dry first, or it would go on making room for a while.
+        hydrogenMakers().forEach(multiblock -> multiblock.setRunning(false));
+        tankLevels.put("hydrogen", Integer.MAX_VALUE);
+    }
+
+    void relieveHydrogen() {
+        tankLevels.remove("hydrogen");
+        rig.level.getBlockEntity(places.get("hydrogen")).getCapability(ForgeCapabilities.FLUID_HANDLER).ifPresent(tank ->
+                tank.drain(tank.getFluidInTank(0).getAmount() - TANK_LEVEL, IFluidHandler.FluidAction.EXECUTE));
     }
 
     /** So it doesn't take hours until the hatches are full. */
-    void fillOutputs(Material fluid) {
-        multiblocks.forEach(multiblock -> multiblock.fillOutputs(fluid.getFluid()));
+    int fillOutputs(Material fluid) {
+        return multiblocks.stream().mapToInt(multiblock -> multiblock.fillOutputs(fluid.getFluid())).sum();
     }
 
     void useChlorineAgain() {
@@ -227,7 +261,7 @@ final class Platline {
     private BlockPos tank(String name, int x, int z, Material fluid) {
         BlockPos pos = place(name, x, z);
         rig.machine(pos, GTMachines.SUPER_TANK[GTValues.HV], false);
-        rig.refill(pos, fluid.getFluid(1_000_000), TANK_LEVEL);
+        rig.refill(pos, fluid.getFluid(1_000_000), () -> tankLevels.getOrDefault(name, TANK_LEVEL));
         return pos;
     }
 
