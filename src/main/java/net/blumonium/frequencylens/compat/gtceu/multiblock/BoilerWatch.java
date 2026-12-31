@@ -36,7 +36,7 @@ final class BoilerWatch extends RunningWatch {
 
     @Override
     void sample(@Nullable GTRecipe ran, boolean begins) {
-        outlet.sample(late());
+        outlet.sample();
         made += boiler.getCurrentTemperature() * boiler.getThrottle() / 100;
         if (outlet.capacity > 0 && outlet.last >= outlet.capacity) {
             full++;

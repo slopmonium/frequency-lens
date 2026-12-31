@@ -32,6 +32,6 @@ public final class ClientPacketHandler {
     }
 
     public static void handleMachineReport(MachineReportPacket packet) {
-        MachineReportScreen.show(packet.report());
+        MachineReportScreen.show(packet);
     }
 }

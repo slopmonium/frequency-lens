@@ -23,22 +23,27 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * Watches the running machine each player last clicked for ten seconds, then shows them what holds it back.
- * It reads a few numbers a tick and does the working out once, at the end.
+ * Watches the running machine each player has the report of on screen, and updates that every second with what holds
+ * the machine back, judged by everything seen since the click. It reads a few numbers a tick and does the working out
+ * once a second.
  */
 @Mod.EventBusSubscriber(modid = FrequencyLens.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class MachineWatcher {
-    private static final int WATCH_TICKS = 200;
+    private static final int UPDATE_TICKS = 20;
     private static final int MAX_DISTANCE = 64;
 
     private static final Map<UUID, Watch> WATCHES = new HashMap<>();
+    private static int lastId;
 
     private static final class Watch {
+        final int id = ++lastId;
         final ResourceKey<Level> dimension;
         final BlockPos controller;
         final Component name;
         final Observation observation;
         int ticks;
+        /** What the player sees; it stays when the machine is gone. */
+        MachineReport last;
 
         Watch(ResourceKey<Level> dimension, BlockPos controller, Component name, Observation observation) {
             this.dimension = dimension;
@@ -55,22 +60,27 @@ public final class MachineWatcher {
         Watch watch = new Watch(player.level().dimension(), controller.immutable(), name, observation);
         WATCHES.put(player.getUUID(), watch);
         player.level().playSound(null, controller, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 1.0F, 1.0F);
-        countdown(player, watch);
+        send(player, watch, false);
     }
 
-    public static boolean isWatching(ServerPlayer player, BlockPos controller) {
-        Watch watch = WATCHES.get(player.getUUID());
-        return watch != null && watch.controller.equals(controller) && watch.dimension.equals(player.level().dimension());
+    /** Forgets what the player was watching. */
+    public static void stop(ServerPlayer player) {
+        WATCHES.remove(player.getUUID());
     }
 
-    /** Forgets what the player was watching; false when that was nothing. */
-    public static boolean stop(ServerPlayer player) {
-        return WATCHES.remove(player.getUUID()) != null;
+    /** The player closed the screen of this watch; by now they may have started another. */
+    public static void stop(ServerPlayer player, int id) {
+        WATCHES.computeIfPresent(player.getUUID(), (uuid, watch) -> watch.id == id ? null : watch);
     }
 
-    private static void countdown(ServerPlayer player, Watch watch) {
-        player.displayClientMessage(Component.translatable("message.frequencylens.multiblock.watching", watch.name,
-                (WATCH_TICKS - watch.ticks) / 20).withStyle(ChatFormatting.AQUA), true);
+    /** Whether any player is watching a machine. */
+    public static boolean isActive() {
+        return !WATCHES.isEmpty();
+    }
+
+    private static void send(ServerPlayer player, Watch watch, boolean over) {
+        watch.last = over ? watch.last : watch.observation.report();
+        LensNetwork.sendTo(player, new MachineReportPacket(watch.last, watch.id, watch.ticks / UPDATE_TICKS, over));
     }
 
     @SubscribeEvent
@@ -90,6 +100,9 @@ public final class MachineWatcher {
             } catch (RuntimeException | LinkageError e) {
                 FrequencyLens.LOGGER.error("Could not watch the multiblock at {}", watch.controller, e);
                 WATCHES.remove(id);
+                if (watch.last != null) {
+                    send(player, watch, true);
+                }
                 player.displayClientMessage(Component.translatable("message.frequencylens.multiblock.failed")
                         .withStyle(ChatFormatting.RED), true);
             }
@@ -101,20 +114,14 @@ public final class MachineWatcher {
                 && watch.controller.distToCenterSqr(player.position()) <= (double) MAX_DISTANCE * MAX_DISTANCE;
         if (!near || !watch.observation.sample()) {
             stop(player);
+            send(player, watch, true);
             player.displayClientMessage(Component.translatable("message.frequencylens.multiblock.watch_stopped", watch.name)
                     .withStyle(ChatFormatting.GRAY), true);
             return;
         }
-        if (++watch.ticks < WATCH_TICKS) {
-            if (watch.ticks % 20 == 0) {
-                countdown(player, watch);
-            }
-            return;
+        if (++watch.ticks % UPDATE_TICKS == 0) {
+            send(player, watch, false);
         }
-        stop(player);
-        LensNetwork.sendTo(player, new MachineReportPacket(watch.observation.report()));
-        player.displayClientMessage(Component.empty(), true);
-        player.level().playSound(null, watch.controller, SoundEvents.AMETHYST_BLOCK_CHIME, SoundSource.PLAYERS, 1.0F, 1.4F);
     }
 
     @SubscribeEvent

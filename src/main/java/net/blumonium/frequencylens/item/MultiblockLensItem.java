@@ -86,9 +86,7 @@ public class MultiblockLensItem extends Item {
         }
         MultiblockInspector.MachineResult result = inspector.inspectMachine(player.serverLevel(), controller, player);
         if (result.observation() != null) {
-            if (!MachineWatcher.isWatching(player, controller)) {
-                MachineWatcher.start(player, controller, inspector.name(player.level(), controller), result.observation());
-            }
+            MachineWatcher.start(player, controller, inspector.name(player.level(), controller), result.observation());
             return;
         }
         MachineWatcher.stop(player);
@@ -106,7 +104,7 @@ public class MultiblockLensItem extends Item {
         if (player instanceof ServerPlayer serverPlayer) {
             if (Multiblocks.inspector() == null) {
                 tell(serverPlayer, Multiblocks.unavailable());
-            } else if (player.isShiftKeyDown() && (StructureWatcher.stop(serverPlayer) | MachineWatcher.stop(serverPlayer))) {
+            } else if (player.isShiftKeyDown() && StructureWatcher.stop(serverPlayer)) {
                 tell(serverPlayer, Component.translatable("message.frequencylens.multiblock.cleared")
                         .withStyle(ChatFormatting.GRAY));
             }

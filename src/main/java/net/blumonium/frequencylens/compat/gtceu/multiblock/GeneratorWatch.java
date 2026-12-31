@@ -106,9 +106,9 @@ final class GeneratorWatch extends RunningWatch {
 
     @Override
     void sample(@Nullable GTRecipe ran, boolean begins) {
-        dynamo.sample(late());
+        dynamo.sample();
         if (tank != null) {
-            tank.sample(late());
+            tank.sample();
         }
         if (begins && fuel != null) {
             long burns = 0;
@@ -151,7 +151,7 @@ final class GeneratorWatch extends RunningWatch {
         double sent = Math.max(0, (double) (made - dynamo.change()) / Math.max(1, ticks));
 
         // What each step allows; more than rated when it keeps up.
-        boolean fills = dynamo.change() > dynamo.amp + makes && dynamo.peakAfter > dynamo.peakBefore && sent < makes * FALLS_SHORT;
+        boolean fills = dynamo.change() > dynamo.amp + makes && dynamo.peakAfter() > dynamo.peakBefore() && sent < makes * FALLS_SHORT;
         boolean stuck = dynamo.isThere() && (share(blocked) >= NEGLIGIBLE || fills);
         boolean smallDynamo = dynamo.isThere() && dynamo.rating < rated;
         double taken = stuck && !(smallDynamo && sent >= dynamo.rating * 0.9) ? sent : Double.MAX_VALUE;

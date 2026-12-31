@@ -32,9 +32,13 @@ public interface MultiblockInspector {
 
     /** A look at a running machine over some time, to find what keeps it from doing more. */
     interface Observation {
+        /** Before this, single ticks and short pauses weigh too much for a reliable answer. */
+        int SETTLED_SECONDS = 10;
+
         /** Called at the end of every tick. False when the machine is gone or was changed. */
         boolean sample();
 
+        /** What all samples so far add up to. Can be called at any time, and again after more samples. */
         MachineReport report();
     }
 

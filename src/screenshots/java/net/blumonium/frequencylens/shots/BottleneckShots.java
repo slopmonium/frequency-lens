@@ -32,6 +32,7 @@ import com.gregtechceu.gtceu.data.recipe.builder.GTRecipeBuilder;
 import com.mojang.logging.LogUtils;
 import net.blumonium.frequencylens.client.multiblock.MachineReportScreen;
 import net.blumonium.frequencylens.multiblock.MachineReport;
+import net.blumonium.frequencylens.multiblock.MachineWatcher;
 import net.blumonium.frequencylens.multiblock.MultiblockInspector;
 import net.blumonium.frequencylens.multiblock.Multiblocks;
 import net.minecraft.ChatFormatting;
@@ -73,6 +74,8 @@ final class BottleneckShots {
     private static final Item BULKY_OUT = Items.SHULKER_SHELL;
     private static final Item WET_IN = Items.PHANTOM_MEMBRANE;
     private static final Item WET_OUT = Items.ECHO_SHARD;
+
+    private static final int LONG_WATCH = 600;
 
     private final ShotDirector director;
     private final List<Rig> rigs = new ArrayList<>();
@@ -117,6 +120,13 @@ final class BottleneckShots {
                 }
                 director.verify("bottleneck: " + rig.name, rig.report != null && (rig.stopped || !rig.report.limits().isEmpty())
                         && rig.expected.test(rig.report));
+                if (rig.later != null) {
+                    boolean holds = rig.expected.test(rig.later);
+                    if (!holds) {
+                        MultiblockShots.log(rig.later);
+                    }
+                    director.verify("bottleneck: " + rig.name + ", watched for longer", holds);
+                }
                 if (rig.paused != null) {
                     // Clicked while it waits for power, partway through a recipe.
                     MultiblockShots.log(rig.paused);
@@ -129,13 +139,28 @@ final class BottleneckShots {
         shot(mc, "a turbine with a small rotor holder", "44_multiblock_rotor_holder.png");
         shot(mc, "a turbine with a small input hatch", "45_multiblock_input_hatch.png");
         shot(mc, "a machine with too few ingredients", "46_multiblock_pauses.png");
+        Rig last = rigs.stream().filter(rig -> rig.name.equals("a machine with too few ingredients")).findFirst().orElseThrow();
+        director.waitUntil("bottleneck: watch one that breaks", 2500, () -> {
+            boolean works = last.working;
+            if (works) {
+                MultiblockShots.click(last.at);
+            }
+            return works;
+        });
+        director.check("a machine that will break is watched", 5000, () -> mc.screen instanceof MachineReportScreen screen
+                && screen.watchedSeconds() == 2);
         director.step("bottleneck: remove", 200, () -> MultiblockShots.server(level -> {
             ticking = false;
             rigs.forEach(rig -> rig.remove(level));
         }));
+        director.check("a machine that breaks ends the watch, and what was seen stays", 3000, () ->
+                mc.screen instanceof MachineReportScreen screen && !screen.isLive() && !screen.report().limits().isEmpty()
+                        && !MachineWatcher.isActive() && director.actionBar().contains("Stopped watching"));
+        director.step("shot: ended", 300, () -> director.shot("47_multiblock_watch_ended.png"));
+        director.step("bottleneck: close the ended one", 200, () -> mc.setScreen(null));
     }
 
-    /** As a player would: click, wait for the ten seconds, and look at the screen. */
+    /** As a player would: click, look at the screen while it updates, and close it. */
     private void shot(Minecraft mc, String name, String file) {
         Rig rig = rigs.stream().filter(candidate -> candidate.name.equals(name)).findFirst().orElseThrow();
         director.step("bottleneck: go there", 300, () -> {
@@ -152,12 +177,23 @@ final class BottleneckShots {
             }
             return works;
         });
-        director.check("clicking " + name + " starts a watch", 3000, () -> mc.screen == null
-                && director.actionBar().contains("Watching"));
-        director.check("the watch of " + name + " ends in a report", 20000, () -> mc.screen instanceof MachineReportScreen screen
-                && !screen.report().limits().isEmpty() && rig.expected.test(screen.report()));
-        director.step("shot: " + name, 800, () -> director.shot(file));
-        director.step("bottleneck: close the screen", 200, () -> mc.setScreen(null));
+        director.check("clicking " + name + " opens the screen at once", 1000, () -> mc.screen instanceof MachineReportScreen screen
+                && screen.isLive() && screen.watchedSeconds() == 0);
+        director.check(name + " has numbers after a second", 3000, () -> mc.screen instanceof MachineReportScreen screen
+                && screen.watchedSeconds() == 1 && !screen.report().limits().isEmpty());
+        MachineReportScreen[] opened = {null};
+        director.check("an early look at " + name, 5000, () -> mc.screen instanceof MachineReportScreen screen
+                && screen.watchedSeconds() == 3);
+        director.step("shot: early look at " + name, 100, () -> {
+            opened[0] = (MachineReportScreen) mc.screen;
+            director.shot(file.replace(".png", "_early.png"));
+        });
+        director.check("the watch of " + name + " finds the limit", 20000, () -> mc.screen instanceof MachineReportScreen screen
+                && screen == opened[0] && screen.watchedSeconds() >= 11 && rig.expected.test(screen.report()));
+        director.step("shot: " + name, 300, () -> director.shot(file));
+        director.step("bottleneck: close the screen", 1500, () -> mc.setScreen(null));
+        director.check("closing the screen of " + name + " ends the watch", 1000, () -> mc.screen == null
+                && !MachineWatcher.isActive());
     }
 
     // ---- the machines ----------------------------------------------------------------------------
@@ -385,6 +421,7 @@ final class BottleneckShots {
         private MultiblockInspector.Observation observation;
         private int samples;
         MachineReport report;
+        MachineReport later;
         MachineReport paused;
         volatile boolean done;
         /** Has more than a moment of work left, for a click that takes a tick or two to arrive. */
@@ -593,9 +630,19 @@ final class BottleneckShots {
             if (!observation.sample()) {
                 LOG.info("[shots] bottleneck: {} fell apart", name);
                 done = true;
-            } else if (++samples == 200) {
-                report = observation.report();
-                done = true;
+            } else if (++samples % 20 == 0) {
+                MachineReport now = observation.report();
+                if (samples > 200) {
+                    // The screen may stay open for long: the answer must hold.
+                    if (samples == LONG_WATCH) {
+                        later = now;
+                        done = true;
+                    }
+                    return;
+                } else if (samples < 200) {
+                    return;
+                }
+                report = now;
                 for (FluidHatchPartMachine hatch : parts(FluidHatchPartMachine.class)) {
                     LOG.info("[shots] bottleneck: {} has {} {} {} of {}", name, hatch.tank.getHandlerIO(), hatch.tank.getTanks(),
                             hatch.tank.getStorages()[0].getFluid().getDisplayName().getString() + hatch.tank.getStorages()[0].getFluidAmount(),

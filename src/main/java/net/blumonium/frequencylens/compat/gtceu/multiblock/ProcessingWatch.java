@@ -72,8 +72,8 @@ final class ProcessingWatch extends RunningWatch {
 
     @Override
     void sample(@Nullable GTRecipe ran, boolean begins) {
-        energy.sample(late());
-        fluids.values().forEach(fluid -> fluid.sample(late()));
+        energy.sample();
+        fluids.values().forEach(fluid -> fluid.sample());
         if (ran != null) {
             used += ran.getInputEUt().getTotalEU();
             inARow = 0;

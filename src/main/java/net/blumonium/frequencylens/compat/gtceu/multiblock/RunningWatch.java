@@ -118,13 +118,17 @@ abstract class RunningWatch implements Observation {
 
     @Override
     public final MachineReport report() {
+        if (ticks == 0) {
+            return new MachineReport(icon, name, Component.translatable("frequencylens.machine.status.watching"), List.of(),
+                    List.of(), Component.translatable("frequencylens.machine.hint.watching"));
+        }
         List<Problem> problems = new ArrayList<>();
         List<Limit> limits = new ArrayList<>();
         List<RecipeMatch> recipes = new ArrayList<>();
         Component status = conclude(problems, limits, recipes);
         problems.addAll(PartCheck.problems(machine));
         return new MachineReport(icon, name, status, problems, recipes,
-                Component.translatable("frequencylens.machine.hint.watched", ticks / 20), limits);
+                Component.translatable("frequencylens.machine.hint.watched"), limits);
     }
 
     /** Fills in what holds the machine back, worst first, and what each part allows. Returns the status line. */
@@ -212,27 +216,49 @@ abstract class RunningWatch implements Observation {
 
     /** The level of something that is filled and emptied, to tell a trend from ups and downs. */
     static class Level {
+        /** The peak of every {@link #span} ticks. When there is no more room, two at a time become one. */
+        private final long[] peaks = new long[128];
+        private int span = 1;
+        private int samples;
         long first;
         long last;
-        long peakBefore;
-        long peakAfter;
 
         final void start(long amount) {
-            first = last = peakBefore = amount;
+            first = last = amount;
         }
 
-        /** @param late whether this is in the second half of the watch */
-        final void add(long amount, boolean late) {
-            last = amount;
-            if (late) {
-                peakAfter = Math.max(peakAfter, amount);
-            } else {
-                peakBefore = Math.max(peakBefore, amount);
+        final void add(long amount) {
+            if (samples == peaks.length * span) {
+                for (int i = 0; i < peaks.length; i++) {
+                    peaks[i] = i < peaks.length / 2 ? Math.max(peaks[2 * i], peaks[2 * i + 1]) : 0;
+                }
+                span *= 2;
             }
+            last = amount;
+            int index = samples++ / span;
+            peaks[index] = Math.max(peaks[index], amount);
+        }
+
+        private long peak(int from, int to) {
+            long peak = 0;
+            for (int i = from; i < to; i++) {
+                peak = Math.max(peak, peaks[i]);
+            }
+            return peak;
         }
 
         final long peak() {
-            return Math.max(peakBefore, peakAfter);
+            return Math.max(first, peak(0, peaks.length));
+        }
+
+        /** The peak in the first half of the watch so far. */
+        final long peakBefore() {
+            return Math.max(first, peak(0, samples / 2 / span));
+        }
+
+        /** The peak in the second half of the watch so far. */
+        final long peakAfter() {
+            return peak(samples / 2 / span, peaks.length);
         }
 
         final long change() {
@@ -240,7 +266,7 @@ abstract class RunningWatch implements Observation {
         }
 
         final boolean falls() {
-            return change() < 0 && peakAfter < peakBefore;
+            return change() < 0 && peakAfter() < peakBefore();
         }
     }
 
@@ -274,8 +300,8 @@ abstract class RunningWatch implements Observation {
             return hatches.stream().mapToLong(IEnergyContainer::getEnergyStored).sum();
         }
 
-        void sample(boolean late) {
-            add(stored(), late);
+        void sample() {
+            add(stored());
         }
     }
 
@@ -316,12 +342,8 @@ abstract class RunningWatch implements Observation {
             return stored;
         }
 
-        void sample(boolean late) {
-            add(look(), late);
+        void sample() {
+            add(look());
         }
-    }
-
-    boolean late() {
-        return ticks > 100;
     }
 }
