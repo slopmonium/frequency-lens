@@ -95,9 +95,12 @@ If the machine stopped partway through a recipe, the lens shows that recipe and 
 
 ## Machines that are running
 
-On a running machine, the lens watches for ten seconds and then shows what holds it back. You can walk
-around meanwhile, up to 64 blocks away. A machine that happens to be idle between two runs when you click it
-gets the report above instead, with what it is waiting for. Sneak + right-click the air to stop.
+On a running machine, the window opens at once and shows what holds the machine back. It updates every second, and
+adds up everything since you clicked, so it gets more reliable the longer you leave it open. Closing it ends the
+watch. For the first ten seconds, a warning counts down until the numbers are accurate enough to act on.
+
+A machine that happens to be idle between two runs when you click it gets the report above instead, with what it is
+waiting for.
 
 ![The report for a large steam turbine: its input hatch is too small, with the EU/t each of its parts allows listed below](screenshots/multiblock-bottleneck.png)
 
@@ -139,8 +142,10 @@ Some multiblocks don't work from a list of recipes. The lens checks what each of
 
 ## Limits
 
-- A watch lasts ten seconds. Anything that happens less often, such as a delivery every minute, can look like
-  a shortage or be missed.
+- A watch only knows what happened while the window was open. If deliveries come once a minute, leave it open for a
+  few minutes: before that they can look like a shortage or be missed.
+- Everything since the click counts the same. After fixing something, close the window and click again for fresh
+  numbers.
 - Generators from add-ons are only checked for fuel, their dynamo hatch and the use of their power.
 - The lens suggests one block for each position, although GregTech may accept others there.
 - GregTech doesn't always say why it turns a recipe down. When none of the lens's own checks explain it, the

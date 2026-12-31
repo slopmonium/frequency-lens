@@ -66,8 +66,9 @@ final class GeneratorShots {
         director.step("generator: close the screen", 200, () -> mc.setScreen(null));
         director.step("generator: empty the dynamo hatch", 1500, () -> MultiblockShots.server(level -> stored(level, 0)));
         director.step("generator: click", 1000, () -> MultiblockShots.click(controller));
-        director.check("a generator with room in its dynamo hatch runs", 5000, () -> mc.screen == null
-                && director.actionBar().contains("Watching"));
+        director.check("a generator with room in its dynamo hatch runs", 5000, () -> mc.screen instanceof MachineReportScreen screen
+                && screen.isLive());
+        director.step("close the live screen", 300, () -> mc.setScreen(null));
         report("a generator stopped partway by a full dynamo hatch", level -> stored(level, Long.MAX_VALUE), 1500,
                 report -> dynamoFull(report) && !MultiblockShots.has(MultiblockShots.first(report), "Missing"));
         report("a generator whose dynamo hatch has room, but not for a whole tick", level -> stored(level, -100), 1500,
@@ -93,8 +94,9 @@ final class GeneratorShots {
         director.step("generator: clear the intake", 3000, () -> MultiblockShots.server(level ->
                 level.setBlock(controller.offset(1, 1, -1), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL)));
         director.step("generator: click", 1000, () -> MultiblockShots.click(controller));
-        director.check("a generator with lubricant and clear intakes runs", 5000, () -> mc.screen == null
-                && director.actionBar().contains("Watching"));
+        director.check("a generator with lubricant and clear intakes runs", 5000, () -> mc.screen instanceof MachineReportScreen screen
+                && screen.isLive());
+        director.step("close the live screen", 300, () -> mc.setScreen(null));
         director.step("generator: remove", 200, () -> MultiblockShots.server(this::clear));
     }
 

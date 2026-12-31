@@ -210,8 +210,9 @@ final class MultiblockShots {
                         logic.getProgress(), logic.getMaxProgress(), stored);
             });
         });
-        director.check("a running machine is watched, without a screen yet", 5000, () -> mc.screen == null
-                && director.actionBar().contains("Watching"));
+        director.check("a running machine opens a live screen", 5000, () -> mc.screen instanceof MachineReportScreen screen
+                && screen.isLive());
+        director.step("close the live screen", 300, () -> mc.setScreen(null));
         director.step("multiblock: cut the power", 300, () -> server(level -> {
             powered[0] = false;
             energy(level, 0);

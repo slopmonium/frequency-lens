@@ -13,6 +13,10 @@ import net.blumonium.frequencylens.multiblock.MachineReport.Problem;
 import net.blumonium.frequencylens.multiblock.MachineReport.RecipeMatch;
 import net.blumonium.frequencylens.multiblock.MachineReport.Slot;
 import net.blumonium.frequencylens.multiblock.MachineReport.SlotState;
+import net.blumonium.frequencylens.multiblock.MultiblockInspector;
+import net.blumonium.frequencylens.network.LensNetwork;
+import net.blumonium.frequencylens.network.MachineReportPacket;
+import net.blumonium.frequencylens.network.StopWatchPacket;
 import net.minecraft.ChatFormatting;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
@@ -28,11 +32,6 @@ import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
-import org.jetbrains.annotations.Nullable;
 
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
@@ -43,10 +42,9 @@ import java.util.Locale;
 /**
  * Why a formed multiblock isn't running: what is wrong with the machine, then the recipes closest to what
  * its hatches hold (one at a time, best first) with everything each one lacks. For a machine that was watched
- * while it ran: what holds it back, and what each of its parts allows. A snapshot: click the machine again for
- * a new one.
+ * while it ran: what holds it back, and what each of its parts allows. That one is updated every second until the
+ * screen is closed; any other is a snapshot.
  */
-@Mod.EventBusSubscriber(modid = FrequencyLens.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE, value = Dist.CLIENT)
 public class MachineReportScreen extends Screen {
     private static final ResourceLocation BACKGROUND = FrequencyLens.id("textures/gui/multiblock_report.png");
     private static final int WIDTH = 232;
@@ -71,11 +69,8 @@ public class MachineReportScreen extends Screen {
 
     private static final DecimalFormat CHANCE = new DecimalFormat("0.##", DecimalFormatSymbols.getInstance(Locale.ROOT));
 
-    /** A watched machine's report that came while another screen was open. */
-    @Nullable
-    private static MachineReport waiting;
-
-    private final MachineReport report;
+    private MachineReportPacket packet;
+    private MachineReport report;
     private int shown;
     /** Where the recipe part starts, below the top of the content. */
     private int recipeY;
@@ -87,35 +82,51 @@ public class MachineReportScreen extends Screen {
     /** Tooltip of whatever the mouse is over, found while drawing. */
     private List<Component> tooltip = List.of();
 
-    public MachineReportScreen(MachineReport report) {
-        super(report.name());
-        this.report = report;
+    public MachineReportScreen(MachineReportPacket packet) {
+        super(packet.report().name());
+        this.packet = packet;
+        this.report = packet.report();
     }
 
-    /** Opens the screen. A watched machine's report comes seconds after the click, so it waits its turn. */
-    public static void show(MachineReport report) {
+    /** Opens the screen, or updates it. An update for a screen that was just closed is too late. */
+    public static void show(MachineReportPacket packet) {
         Minecraft minecraft = Minecraft.getInstance();
-        boolean busy = minecraft.screen != null && !(minecraft.screen instanceof MachineReportScreen);
-        waiting = busy && !report.limits().isEmpty() ? report : null;
-        if (waiting == null) {
-            minecraft.setScreen(new MachineReportScreen(report));
-        }
-    }
-
-    @SubscribeEvent
-    public static void onClientTick(TickEvent.ClientTickEvent event) {
-        if (waiting != null && event.phase == TickEvent.Phase.END) {
-            Minecraft minecraft = Minecraft.getInstance();
-            if (minecraft.level == null) {
-                waiting = null;
-            } else if (minecraft.screen == null) {
-                show(waiting);
-            }
+        if (packet.watch() == 0 || packet.seconds() == 0 && !packet.over()) {
+            minecraft.setScreen(new MachineReportScreen(packet));
+        } else if (minecraft.screen instanceof MachineReportScreen screen && screen.packet.watch() == packet.watch()) {
+            screen.update(packet);
         }
     }
 
     public MachineReport report() {
         return report;
+    }
+
+    /** How long the machine has been watched, or -1 if this is a snapshot. */
+    public int watchedSeconds() {
+        return packet.watch() == 0 ? -1 : packet.seconds();
+    }
+
+    /** Whether more updates will come. */
+    public boolean isLive() {
+        return !packet.over();
+    }
+
+    private void update(MachineReportPacket packet) {
+        this.packet = packet;
+        this.report = packet.report();
+        shown = Mth.clamp(shown, 0, Math.max(0, report.recipes().size() - 1));
+        layout();
+    }
+
+    /** Also called when another screen takes this one's place. */
+    @Override
+    public void removed() {
+        // There is no connection left when this closes because the player leaves the world.
+        if (isLive() && minecraft.getConnection() != null) {
+            packet = new MachineReportPacket(report, packet.watch(), packet.seconds(), true);
+            LensNetwork.sendToServer(new StopWatchPacket(packet.watch()));
+        }
     }
 
     /** The recipe being shown, counted from 0. */
@@ -153,7 +164,7 @@ public class MachineReportScreen extends Screen {
 
         graphics.renderFakeItem(report.icon(), left + CONTENT_X, top + 9);
         int textWidth = CONTENT_WIDTH - 22;
-        graphics.drawString(font, clip(report.name(), textWidth), left + CONTENT_X + 22, top + 9, TITLE_COLOR, false);
+        graphics.drawString(font, clip(report.name(), textWidth - clock(graphics, mouseX, mouseY)), left + CONTENT_X + 22, top + 9, TITLE_COLOR, false);
         graphics.drawString(font, clip(report.status(), textWidth), left + CONTENT_X + 22, top + 20, STATUS_COLOR, false);
         if (font.width(report.status()) > textWidth && mouseY >= top + 18 && mouseY < top + 30
                 && mouseX >= left && mouseX < left + WIDTH) {
@@ -186,6 +197,11 @@ public class MachineReportScreen extends Screen {
     private int content(GuiGraphics graphics, int x, int y, int mouseX, int mouseY) {
         int start = y;
         y += 4;
+        int early = MultiblockInspector.Observation.SETTLED_SECONDS - packet.seconds();
+        if (packet.watch() != 0 && early > 0) {
+            y = lines(graphics, isLive() ? Component.translatable("frequencylens.machine.early", early)
+                    : Component.translatable("frequencylens.machine.early_over", packet.seconds()), x, y, STATUS_COLOR) + 4;
+        }
         if (!report.problems().isEmpty()) {
             y = heading(graphics, Component.translatable(report.limits().isEmpty()
                     ? "frequencylens.machine.heading.machine" : "frequencylens.machine.heading.limit"), x, y);
@@ -196,13 +212,7 @@ public class MachineReportScreen extends Screen {
             y = limits(graphics, report.limits(), x, y, mouseX, mouseY);
         }
         if (report.recipes().isEmpty()) {
-            for (FormattedCharSequence line : font.split(report.hint(), CONTENT_WIDTH)) {
-                if (graphics != null) {
-                    graphics.drawString(font, line, x, y, DIM_COLOR, false);
-                }
-                y += LINE_HEIGHT;
-            }
-            return y - start + 2;
+            return lines(graphics, report.hint(), x, y, DIM_COLOR) - start + 2;
         }
         recipeY = y - start;
         RecipeMatch recipe = report.recipes().get(shown);
@@ -211,17 +221,43 @@ public class MachineReportScreen extends Screen {
         if (recipe.problems().isEmpty()) {
             Component text = Component.translatable(report.problems().isEmpty()
                     ? "frequencylens.machine.recipe_ready" : "frequencylens.machine.recipe_fine");
-            for (FormattedCharSequence line : font.split(text, CONTENT_WIDTH)) {
-                if (graphics != null) {
-                    graphics.drawString(font, line, x, y, GOOD_COLOR, false);
-                }
-                y += LINE_HEIGHT;
-            }
+            y = lines(graphics, text, x, y, GOOD_COLOR);
         } else {
             y = heading(graphics, Component.translatable("frequencylens.machine.heading.recipe"), x, y);
             y = problems(graphics, recipe.problems(), x, y, mouseX, mouseY);
         }
         return y - start;
+    }
+
+    /** How long the machine has been watched, in the top right corner. Returns the width it takes. */
+    private int clock(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (packet.watch() == 0) {
+            return 0;
+        }
+        String time = String.format(Locale.ROOT, "%d:%02d", packet.seconds() / 60, packet.seconds() % 60);
+        int width = font.width(time) + 8;
+        int x = left + CONTENT_X + CONTENT_WIDTH - width;
+        int colour = isLive() ? GOOD_COLOR : DIM_COLOR;
+        // The dot blinks for as long as updates come in.
+        if (!isLive() || Util.getMillis() % 1000 < 600) {
+            graphics.fill(x, top + 11, x + 5, top + 16, 0xFF000000 | colour);
+        }
+        graphics.drawString(font, time, x + 8, top + 9, colour, false);
+        if (over(mouseX, mouseY, x, top + 8, width, 10)) {
+            tooltip = List.of(Component.translatable(isLive() ? "frequencylens.machine.live" : "frequencylens.machine.live_over"));
+        }
+        return width + 6;
+    }
+
+    /** Wrapped text over the full width. Returns where it ends. */
+    private int lines(GuiGraphics graphics, Component text, int x, int y, int colour) {
+        for (FormattedCharSequence line : font.split(text, CONTENT_WIDTH)) {
+            if (graphics != null) {
+                graphics.drawString(font, line, x, y, colour, false);
+            }
+            y += LINE_HEIGHT;
+        }
+        return y;
     }
 
     private int heading(GuiGraphics graphics, Component text, int x, int y) {
