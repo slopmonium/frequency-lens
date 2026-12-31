@@ -214,8 +214,14 @@ public final class ShotDirector {
             return;
         }
         if ("line".equals(System.getProperty("frequencylens.shots"))) {
-            // -Pshots=line: just whole lines of machines.
+            // -Pshots=line: just small lines of machines.
             new MultiblockShots(this).planLine();
+            step("quit", 1500, mc::stop);
+            return;
+        }
+        if ("platline".equals(System.getProperty("frequencylens.shots"))) {
+            // -Pshots=platline: just big lines.
+            new MultiblockShots(this).planPlatline();
             step("quit", 1500, mc::stop);
             return;
         }

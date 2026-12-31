@@ -87,6 +87,7 @@ final class MachineProbe implements LineMachine {
     private final Set<ResourceLocation> known = new HashSet<>();
     private final Map<String, Want> needs = new LinkedHashMap<>();
     private final Set<Stuff> products = new LinkedHashSet<>();
+    private final Set<Stuff> mainProducts = new LinkedHashSet<>();
     private final Map<Stuff, Integer> held = new HashMap<>();
     private int outputLooks;
 
@@ -181,12 +182,17 @@ final class MachineProbe implements LineMachine {
                 needs.putIfAbsent(key(want(need)), want(need));
             }
         }
+        boolean first = true;
         for (RecipeCapability<?> cap : List.of(ItemRecipeCapability.CAP, FluidRecipeCapability.CAP)) {
             for (Content content : recipe.getOutputContents(cap)) {
                 Need made = Need.of(content, cap == FluidRecipeCapability.CAP, false);
                 Stuff stuff = made == null ? null : stuff(made.icon());
                 if (stuff != null) {
                     products.add(stuff);
+                    if (first) {
+                        mainProducts.add(stuff);
+                    }
+                    first = false;
                 }
             }
         }
@@ -300,6 +306,11 @@ final class MachineProbe implements LineMachine {
     @Override
     public Collection<Stuff> products() {
         return products;
+    }
+
+    @Override
+    public Collection<Stuff> mainProducts() {
+        return mainProducts;
     }
 
     @Override

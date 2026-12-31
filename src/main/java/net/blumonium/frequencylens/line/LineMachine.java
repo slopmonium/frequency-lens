@@ -30,6 +30,9 @@ public interface LineMachine {
     /** What those recipes make. */
     Collection<Stuff> products();
 
+    /** What each of those recipes is for: the first thing it makes. The rest are by-products. */
+    Collection<Stuff> mainProducts();
+
     /** Whether there was some of a product in it nearly all the time, so it isn't taken out fast enough. */
     boolean backsUp(Want product);
 
@@ -41,6 +44,11 @@ public interface LineMachine {
     record Times(int worked, int starved, int blocked, int powerless, int off, int unformed, int other) {
         public int total() {
             return worked + starved + blocked + powerless + off + unformed + other;
+        }
+
+        Times plus(Times more) {
+            return new Times(worked + more.worked, starved + more.starved, blocked + more.blocked, powerless + more.powerless,
+                    off + more.off, unformed + more.unformed, other + more.other);
         }
 
         /** The share of the time it didn't work. */

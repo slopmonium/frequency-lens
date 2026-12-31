@@ -18,12 +18,9 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.Deque;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -47,22 +44,26 @@ final class LineAnalysis {
     /** A pipe that moves this share of the most it can is full. */
     private static final double FULL = 0.9;
     private static final int MAX_FINDINGS = 3;
-    private static final int MAX_STEPS = 12;
+    private static final int MAX_STEPS = 10;
+    private static final int FIRST_STEPS = 3;
     private static final int STUFF_PER_NODE = 4;
     /** A storage that will last longer than this isn't worth a warning. */
     private static final double SOON_SECONDS = 1800;
 
     private final Line line;
     private final double seconds;
-    private final Map<LineNode, List<LineLink>> links = new HashMap<>();
+    private final LineGraph graph;
+    private final Map<LineNode, Component> names;
 
     private LineAnalysis(Line line, int ticks) {
         this.line = line;
         this.seconds = Math.max(1, ticks) / 20.0;
-        for (LineLink link : line.links) {
-            link.endings.stream().map(Ending::node).distinct()
-                    .forEach(node -> links.computeIfAbsent(node, key -> new ArrayList<>()).add(link));
-        }
+        this.graph = new LineGraph(line);
+        this.names = LineNames.of(machines());
+    }
+
+    private Component name(LineNode node) {
+        return names.getOrDefault(node, node.name);
     }
 
     static LineReport report(Line line, Icon icon, int ticks) {
@@ -89,7 +90,7 @@ final class LineAnalysis {
             culprits.addAll(chains.get(0).culprits);
             places.addAll(chains.get(0).places);
         }
-        List<Finding> findings = chains.stream().map(chain -> new Finding(List.copyOf(chain.steps))).toList();
+        List<Finding> findings = chains.stream().map(chain -> new Finding(chain.shortened())).toList();
         return new LineReport(icon, size(), findings, sections(culprits), notes, places);
     }
 
@@ -107,11 +108,23 @@ final class LineAnalysis {
         final List<Problem> steps = new ArrayList<>();
         final Set<LineNode> culprits = new LinkedHashSet<>();
         final List<BlockPos> places = new ArrayList<>();
+        /** Storages without room that it came past. */
+        final List<LineNode> full = new ArrayList<>();
 
         void step(Icon icon, Component text) {
-            if (steps.size() < MAX_STEPS) {
-                steps.add(new Problem(icon, text));
+            steps.add(new Problem(icon, text));
+        }
+
+        /** Where it starts and where it ends matter most, so a long one loses its middle. */
+        List<Problem> shortened() {
+            int left = steps.size() - MAX_STEPS + 1;
+            if (left <= 1) {
+                return List.copyOf(steps);
             }
+            List<Problem> shown = new ArrayList<>(steps.subList(0, FIRST_STEPS));
+            shown.add(new Problem(Icon.NONE, text("steps_left_out", left)));
+            shown.addAll(steps.subList(FIRST_STEPS + left, steps.size()));
+            return shown;
         }
 
         void blame(LineNode node) {
@@ -132,7 +145,7 @@ final class LineAnalysis {
                 continue;
             }
             Chain chain = new Chain();
-            explain(node, chain, new HashSet<>(), true);
+            explain(node, chain, new HashSet<>(), Lead.FIRST);
             // Machines side by side often share a cause; it is told once.
             if (chains.size() < MAX_FINDINGS && chains.stream().noneMatch(other -> other.culprits.equals(chain.culprits))) {
                 chains.add(chain);
@@ -152,112 +165,74 @@ final class LineAnalysis {
         return chains;
     }
 
-    /** The machines whose products no other machine of the line uses. In a loop there are none, so it's all of them. */
+    /**
+     * The machines that make something no other machine of the line uses. By-products don't count: what a line makes on
+     * the side may go back to its start, or be of no use. In a loop there are none, so it's all of them.
+     */
     private Collection<LineNode> last() {
         List<LineNode> machines = machines();
-        List<LineNode> last = machines.stream().filter(node -> machines.stream().noneMatch(other -> other != node
-                && other.machine.needs().stream().anyMatch(want -> node.machine.products().stream().anyMatch(want::accepts))
-                && leadsTo(node, other))).toList();
+        List<LineNode> last = machines.stream().filter(node -> {
+            Set<LineNode> next = graph.nextMachines(node);
+            return node.machine.mainProducts().isEmpty() ? next.isEmpty()
+                    : node.machine.mainProducts().stream().anyMatch(product -> next.stream().noneMatch(other ->
+                    other.machine.needs().stream().anyMatch(want -> want.accepts(product))));
+        }).toList();
         return last.isEmpty() ? machines : last;
     }
 
-    /** Whether things can get from one node to another without passing through a machine. */
-    private boolean leadsTo(LineNode from, LineNode to) {
-        Set<LineNode> seen = new HashSet<>(Set.of(from));
-        Deque<LineNode> toVisit = new ArrayDeque<>(seen);
-        while (!toVisit.isEmpty()) {
-            LineNode node = toVisit.poll();
-            for (LineNode next : neighbours(node, true, null)) {
-                if (next == to) {
-                    return true;
-                }
-                if ((next.kind == Kind.BUFFER || next.kind == Kind.OTHER) && seen.add(next)) {
-                    toVisit.add(next);
-                }
-            }
-        }
-        return false;
-    }
+    /** How a machine came up, which begins the sentence about it. */
+    private enum Lead {
+        FIRST, ONE, MAKER, USER, BEFORE;
 
-    /**
-     * What a node passes things on to, or gets them from.
-     *
-     * @param fluid only by links that carry fluids or, when false, items; null for both
-     */
-    private Set<LineNode> neighbours(LineNode node, boolean downstream, @Nullable Boolean fluid) {
-        Set<LineNode> found = new LinkedHashSet<>();
-        neighbours(node, downstream, fluid, found, new HashSet<>());
-        found.remove(node);
-        return found;
-    }
-
-    /** Goes on through the places where two kinds of pipes meet. */
-    private void neighbours(LineNode node, boolean downstream, @Nullable Boolean fluid, Set<LineNode> found, Set<LineNode> joints) {
-        for (LineLink link : links.getOrDefault(node, List.of())) {
-            for (boolean kind : new boolean[] {false, true}) {
-                if ((fluid == null || fluid == kind) && meets(link, node, downstream, kind)) {
-                    for (Ending ending : link.endings) {
-                        LineNode other = ending.node();
-                        if (other == node || !meets(link, other, !downstream, kind)) {
-                            continue;
-                        }
-                        if (!other.junction) {
-                            found.add(other);
-                        } else if (joints.add(other)) {
-                            neighbours(other, downstream, kind, found, joints);
-                        }
-                    }
-                }
-            }
+        Component say(Component machine, Component what) {
+            return text("step", text("step." + name().toLowerCase(Locale.ROOT), machine), what);
         }
-    }
-
-    /** Whether a node gives to a link ({@code source}), or gets from it. */
-    private static boolean meets(LineLink link, LineNode node, boolean source, boolean fluid) {
-        for (Ending ending : link.endings) {
-            if (ending.node() == node && ending.fluid() == fluid && (ending.source() == source
-                    // Whatever the pipe's settings say: it does so.
-                    || (source ? node.out : node.in).of(stuff -> stuff.isFluid() == fluid) > 0 && node.kind != Kind.MACHINE
-                    && !node.junction)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /** Says why a machine loses time, and goes on to where that comes from. */
-    private void explain(LineNode node, Chain chain, Set<LineNode> seen, boolean first) {
+    private void explain(LineNode node, Chain chain, Set<LineNode> seen, Lead lead) {
         LineMachine machine = node.machine;
         Times times = machine.times();
         if (!seen.add(node)) {
-            chain.step(icon(node), text("loop", node.name));
-            seen.stream().filter(other -> other.kind == Kind.MACHINE).forEach(chain::blame);
+            loop(node, chain, seen);
             return;
         }
         int most = most(times);
         List<Lack> lacks = machine.lacks();
         if (times.starved() == most && lacks.isEmpty()) {
             // It has been empty all along, so there is no telling what it is for.
-            chain.step(icon(node), text(first ? "empty" : "empty_too", node.name));
+            chain.step(icon(node), lead.say(name(node), text("empty")));
             upstream(node, null, chain, seen);
         } else if (times.starved() == most) {
             Lack lack = lacks.get(0);
-            chain.step(lack.want().icon(), text(first ? "waits" : "waits_too", node.name, lack.want().name(),
-                    percent(times.share(lack.ticks()))));
+            chain.step(lack.want().icon(), lead.say(name(node), text("waits", lack.want().name(), percent(times.share(lack.ticks())))));
             upstream(node, lack.want(), chain, seen);
         } else if (times.blocked() == most && machine.stuck() != null) {
             Stuff stuck = machine.stuck();
-            chain.step(stuck.icon(), text(first ? "stuck" : "stuck_too", node.name, stuck.name(), percent(times.share(times.blocked()))));
+            chain.step(stuck.icon(), lead.say(name(node), text("stuck", stuck.name(), percent(times.share(times.blocked())))));
             downstream(node, stuck, chain, seen);
         } else {
             chain.blame(node);
             Component reason = machine.otherReason();
-            chain.step(icon(node), times.powerless() == most ? text("powerless", node.name, percent(times.share(times.powerless())))
-                    : times.off() == most ? text("off", node.name)
-                    : times.unformed() == most ? text("unformed", node.name)
-                    : reason == null ? text("stands", node.name, percent(times.lost()))
-                    : text("stands_for", node.name, percent(times.lost()), reason));
+            chain.step(icon(node), lead.say(name(node), times.powerless() == most ? text("powerless", percent(times.share(times.powerless())))
+                    : times.off() == most ? text("off")
+                    : times.unformed() == most ? text("unformed")
+                    : reason == null ? text("stands", percent(times.lost()))
+                    : text("stands_for", percent(times.lost()), reason)));
         }
+    }
+
+    /** It came back to where it has been. */
+    private void loop(LineNode node, Chain chain, Set<LineNode> seen) {
+        if (chain.full.isEmpty()) {
+            chain.step(icon(node), text("loop", name(node)));
+            seen.stream().filter(other -> other.kind == Kind.MACHINE).forEach(chain::blame);
+            return;
+        }
+        // What can't be put away stops the very machines that would use it up. Only making room gets it going again.
+        LineNode full = chain.full.get(chain.full.size() - 1);
+        chain.step(icon(full), text("loop_full", name(node), full.name));
+        chain.blame(full);
     }
 
     // ---- towards where an ingredient comes from
@@ -268,7 +243,7 @@ final class LineAnalysis {
         return switch (node.kind) {
             case MACHINE -> want == null || node.machine.products().stream().anyMatch(fits);
             case BUFFER -> want == null || node.buffer.hasHeld(want) || node.in.of(fits) > 0 || node.out.of(fits) > 0
-                    || neighbours(node, false, want.fluid()).stream().anyMatch(other -> other.kind == Kind.MACHINE
+                    || graph.neighbours(node, false, want.fluid()).stream().anyMatch(other -> other.kind == Kind.MACHINE
                     && other.machine.products().stream().anyMatch(fits));
             case END, OTHER -> node.out.of(fits) > 0;
             case GAP -> false;
@@ -281,7 +256,7 @@ final class LineAnalysis {
 
     private void upstream(LineNode node, @Nullable Want want, Chain chain, Set<LineNode> seen) {
         Predicate<Stuff> fits = fits(want);
-        Set<LineNode> all = neighbours(node, false, want == null ? null : want.fluid());
+        Set<LineNode> all = graph.neighbours(node, false, want == null ? null : want.fluid());
         List<LineNode> known = all.stream().filter(other -> supplies(other, want)).toList();
         if (known.isEmpty()) {
             unknownSource(node, all, want, chain, seen);
@@ -290,7 +265,7 @@ final class LineAnalysis {
         LineNode stocked = known.stream().filter(other -> other.buffer != null ? other.buffer.isStocked(fits)
                 : want != null && other.machine != null && other.machine.backsUp(want)).findFirst().orElse(null);
         if (stocked != null) {
-            slowLink(stocked, node, want, chain);
+            slowLink(stocked, node, want, node.in, chain);
             return;
         }
         List<LineNode> makers = known.stream().filter(other -> other.kind == Kind.MACHINE).toList();
@@ -298,11 +273,9 @@ final class LineAnalysis {
             LineNode worst = makers.stream().max(Comparator.comparingDouble(maker -> maker.machine.times().lost())).get();
             if (worst.machine.times().lost() >= NEGLIGIBLE) {
                 if (makers.size() > 1) {
-                    chain.step(icon(worst), text("maker_one", worst.name));
-                } else if (want != null) {
-                    chain.step(icon(worst), text("maker", worst.name));
+                    chain.step(icon(worst), text("makers", count(makers)));
                 }
-                explain(worst, chain, seen, false);
+                explain(worst, chain, seen, makers.size() > 1 ? Lead.ONE : want == null ? Lead.BEFORE : Lead.MAKER);
             } else {
                 chain.step(icon(worst), text(makers.size() == 1 ? "maker_busy" : "makers_busy", count(makers)));
                 makers.forEach(chain::blame);
@@ -330,10 +303,13 @@ final class LineAnalysis {
         } else if (want != null && buffer.buffer.isShared(want)) {
             chain.step(icon(buffer), text("source_shared", buffer.name, rate(buffer.out.of(fits(want)), want.fluid())));
             chain.blame(buffer);
+        } else if (graph.neighbours(buffer, false, want == null ? null : want.fluid()).stream().anyMatch(other -> supplies(other, want))) {
+            // Things just pass through it.
+            upstream(buffer, want, chain, seen);
         } else {
             boolean had = want == null ? !Iterables.isEmpty(buffer.buffer.kinds()) : buffer.buffer.hasHeld(want);
             chain.step(icon(buffer), text(had ? "source_empty" : "source_none_in", buffer.name));
-            if (neighbours(buffer, false, want == null ? null : want.fluid()).isEmpty()) {
+            if (graph.neighbours(buffer, false, want == null ? null : want.fluid()).isEmpty()) {
                 chain.step(want == null ? Icon.NONE : want.icon(), text("source_refill"));
                 chain.blame(buffer);
             } else {
@@ -355,8 +331,7 @@ final class LineAnalysis {
             chain.step(icon(network), text("source_network", network.name));
             chain.blame(network);
         } else if (idle != null) {
-            chain.step(icon(idle), text("source_idle", idle.name));
-            explain(idle, chain, seen, false);
+            explain(idle, chain, seen, Lead.BEFORE);
         } else if (buffer != null) {
             throughBuffer(buffer, want, chain, seen);
         } else if (gap != null) {
@@ -366,16 +341,17 @@ final class LineAnalysis {
             chain.step(icon(ends.get(0)), text("source_none_from", ends.get(0).name));
             chain.blame(ends.get(0));
         } else {
-            chain.step(want == null ? Icon.NONE : want.icon(), text("source_none", node.name));
+            chain.step(want == null ? Icon.NONE : want.icon(), text("source_none", name(node)));
             chain.blame(node);
         }
     }
 
-    private void slowLink(LineNode from, LineNode to, @Nullable Want want, Chain chain) {
+    /** @param counted what of it moved, counted at the machine this is about: others may use the same storage */
+    private void slowLink(LineNode from, LineNode to, @Nullable Want want, Tally counted, Chain chain) {
         boolean fluid = want == null ? from.buffer != null && !from.buffer.isStocked(stuff -> !stuff.isFluid()) : want.fluid();
-        long moved = to.in.of(fits(want));
-        for (LineLink link : links.getOrDefault(from, List.of())) {
-            if (!meets(link, from, true, fluid) || !meets(link, to, false, fluid)) {
+        long moved = counted.of(fits(want));
+        for (LineLink link : graph.links(from)) {
+            if (!graph.meets(link, from, true, fluid) || !graph.meets(link, to, false, fluid)) {
                 continue;
             }
             double limit = 0;
@@ -385,16 +361,16 @@ final class LineAnalysis {
                     chain.places.add(ending.at());
                 }
             }
-            chain.step(icon(from), text("plenty", from.name, link.piped ? link.name : text("connection"), rate(moved, fluid)));
+            chain.step(icon(from), text("plenty", name(from), link.piped ? link.name : text("connection"), rate(moved, fluid)));
             // The pipe may be busy with other things as well.
             double all = from.out.of(stuff -> stuff.isFluid() == fluid) / seconds;
-            chain.step(Icon.of(link.icon), moved == 0 ? text("moves_none")
+            chain.step(Icon.of(link.icon), moved == 0 ? text("moves_none", name(to))
                     : limit > 0 && all >= limit * FULL ? text("moves_full", perSecond(limit, fluid)) : text("moves_slow"));
             return;
         }
         // Through more than one kind of pipe.
-        chain.step(icon(from), text("plenty", from.name, text("connection"), rate(moved, fluid)));
-        chain.step(Icon.NONE, text(moved == 0 ? "moves_none" : "moves_slow"));
+        chain.step(icon(from), text("plenty", name(from), text("connection"), rate(moved, fluid)));
+        chain.step(Icon.NONE, moved == 0 ? text("moves_none", name(to)) : text("moves_slow"));
         chain.blame(from);
     }
 
@@ -402,20 +378,25 @@ final class LineAnalysis {
 
     private void downstream(LineNode node, Stuff product, Chain chain, Set<LineNode> seen) {
         Want want = Want.of(product);
-        List<LineNode> takers = neighbours(node, true, product.isFluid()).stream().filter(other -> other.kind != Kind.MACHINE
+        List<LineNode> takers = graph.neighbours(node, true, product.isFluid()).stream().filter(other -> other.kind != Kind.MACHINE
                 || other.machine.needs().stream().anyMatch(need -> need.accepts(product))).toList();
         if (takers.isEmpty()) {
-            chain.step(icon(node), text("no_taker", node.name));
+            chain.step(icon(node), text("no_taker", name(node)));
             chain.blame(node);
             return;
         }
-        LineNode buffer = takers.stream().filter(other -> other.kind == Kind.BUFFER).findFirst().orElse(null);
+        // The same pipes may lead to storages for something else, so prefer one that is known to be for this.
+        LineNode buffer = takers.stream().filter(other -> other.kind == Kind.BUFFER).max(Comparator.comparingInt((LineNode other) ->
+                other.buffer.hasHeld(want) ? 2 : other.buffer.hasRoom(product) ? 1 : 0)).orElse(null);
         if (buffer != null) {
             if (buffer.buffer.hasRoom(product)) {
-                slowLink(node, buffer, want, chain);
-            } else if (seen.add(buffer)) {
+                slowLink(node, buffer, want, node.out, chain);
+            } else if (!seen.add(buffer)) {
+                loop(buffer, chain, seen);
+            } else {
+                chain.full.add(buffer);
                 chain.step(icon(buffer), text("buffer_full", buffer.name));
-                if (neighbours(buffer, true, product.isFluid()).isEmpty()) {
+                if (graph.neighbours(buffer, true, product.isFluid()).isEmpty()) {
                     chain.step(product.icon(), text("buffer_unused"));
                     chain.blame(buffer);
                 } else {
@@ -428,8 +409,10 @@ final class LineAnalysis {
         if (!users.isEmpty()) {
             LineNode worst = users.stream().max(Comparator.comparingDouble(user -> user.machine.times().lost())).get();
             if (worst.machine.times().lost() >= NEGLIGIBLE) {
-                chain.step(icon(worst), text("user", worst.name));
-                explain(worst, chain, seen, false);
+                if (users.size() > 1) {
+                    chain.step(icon(worst), text("users", count(users)));
+                }
+                explain(worst, chain, seen, users.size() > 1 ? Lead.ONE : Lead.USER);
             } else {
                 chain.step(icon(worst), text("user_busy", count(users)));
                 users.forEach(chain::blame);
@@ -473,16 +456,21 @@ final class LineAnalysis {
         List<Section> sections = new ArrayList<>();
         for (Kind kind : List.of(Kind.MACHINE, Kind.BUFFER, Kind.END, Kind.OTHER)) {
             List<Row> rows = new ArrayList<>();
+            if (kind == Kind.MACHINE) {
+                machines(culprits, rows);
+            }
             for (LineNode node : line.nodes.values()) {
                 if (node.kind != kind || node.junction || node.gone) {
                     continue;
                 }
-                switch (kind) {
-                    case MACHINE -> rows.add(machine(node, culprits));
-                    case BUFFER -> buffer(node, culprits, rows);
-                    default -> passage(node, culprits, rows);
+                if (kind == Kind.BUFFER) {
+                    buffer(node, culprits, rows);
+                } else if (kind != Kind.MACHINE) {
+                    passage(node, culprits, rows);
                 }
             }
+            // What holds the line back is on top; the rest stays where it is, so it can be read while it changes.
+            rows.sort(Comparator.comparing(row -> row.state() != SlotState.MISSING));
             if (!rows.isEmpty()) {
                 sections.add(new Section(text(kind == Kind.MACHINE ? "section.machines" : "section."
                         + kind.name().toLowerCase(Locale.ROOT)), rows));
@@ -491,26 +479,49 @@ final class LineAnalysis {
         return sections;
     }
 
-    private Row machine(LineNode node, Set<LineNode> culprits) {
+    /** Machines of a kind that do the same are one row, or a big line would never end. One that does something else stands out. */
+    private void machines(Set<LineNode> culprits, List<Row> rows) {
+        Map<List<Object>, List<LineNode>> alike = new LinkedHashMap<>();
+        for (LineNode node : machines()) {
+            Times times = node.machine.times();
+            alike.computeIfAbsent(List.of(name(node).getString(), culprits.contains(node), times.lost() < NEGLIGIBLE ? 0 : cause(node)),
+                    key -> new ArrayList<>()).add(node);
+        }
+        alike.values().forEach(nodes -> rows.add(machine(nodes, culprits)));
+    }
+
+    /** What it loses the most time to, to tell whether others lose it to the same. */
+    private static String cause(LineNode node) {
         Times times = node.machine.times();
+        int most = most(times);
+        List<Lack> lacks = node.machine.lacks();
+        return most == times.starved() ? "starved " + (lacks.isEmpty() ? "" : lacks.get(0).want().name().getString())
+                : most == times.blocked() ? "blocked" : most == times.powerless() ? "powerless" : most == times.off() ? "off"
+                : most == times.unformed() ? "unformed" : "other";
+    }
+
+    private Row machine(List<LineNode> nodes, Set<LineNode> culprits) {
+        LineNode node = nodes.get(0);
+        Times times = nodes.stream().map(other -> other.machine.times()).reduce(Times::plus).orElseThrow();
         double lost = times.lost();
         Component detail = Component.empty();
         if (lost >= NEGLIGIBLE) {
-            int most = most(times);
+            int most = most(node.machine.times());
+            Times its = node.machine.times();
             List<Lack> lacks = node.machine.lacks();
             Stuff stuck = node.machine.stuck();
             Component reason = node.machine.otherReason();
-            detail = most == times.starved() && !lacks.isEmpty() ? text("row.waits", lacks.get(0).want().name(),
-                    percent(times.share(lacks.get(0).ticks())))
-                    : most == times.starved() ? text("row.nothing") : most == times.blocked()
+            detail = most == its.starved() && !lacks.isEmpty() ? text("row.waits", lacks.get(0).want().name(), percent(times.share(times.starved())))
+                    : most == its.starved() ? text("row.nothing") : most == its.blocked()
                     ? stuck == null ? text("row.stands") : text("row.stuck", stuck.name(), percent(times.share(times.blocked())))
-                    : most == times.powerless() ? text("row.powerless", percent(times.share(times.powerless())))
-                    : most == times.off() ? text("row.off")
-                    : most == times.unformed() ? text("row.unformed")
+                    : most == its.powerless() ? text("row.powerless", percent(times.share(times.powerless())))
+                    : most == its.off() ? text("row.off")
+                    : most == its.unformed() ? text("row.unformed")
                     : reason == null ? text("row.stands") : reason;
         }
         SlotState state = culprits.contains(node) ? SlotState.MISSING : lost >= NEGLIGIBLE ? SlotState.SHORT : SlotState.OK;
-        return new Row(icon(node), node.name, text("row.runs", percent(1 - lost)), detail, state, node.pos());
+        return new Row(icon(node), nodes.size() == 1 ? name(node) : Component.translatable("frequencylens.amount.item", nodes.size(), name(node)),
+                text(nodes.size() == 1 ? "row.runs" : "row.run", percent(1 - lost)), detail, state, node.pos());
     }
 
     private static int most(Times times) {
@@ -541,6 +552,7 @@ final class LineAnalysis {
         if (kinds.isEmpty()) {
             rows.add(new Row(icon(node), node.name, text(node.buffer.isEmpty() ? "row.empty" : "row.unused"), Component.empty(), SlotState.OK, node.pos()));
         }
+        boolean fed = !graph.neighbours(node, false, null).isEmpty();
         for (Stuff stuff : kinds) {
             long amount = node.buffer.amount(stuff::equals);
             long change = node.buffer.change(stuff::equals);
@@ -550,7 +562,8 @@ final class LineAnalysis {
                     : left > 0 ? text("row.drains", perSecond(-change / seconds, stuff.isFluid()), time(left))
                     : change > 0 ? text("row.fills", perSecond(change / seconds, stuff.isFluid())) : text("row.steady");
             SlotState state = culprits.contains(node) ? SlotState.MISSING
-                    : amount == 0 || !room || left > 0 && left < SOON_SECONDS ? SlotState.SHORT : SlotState.OK;
+                    // Full is only bad for something that wants to put more in, and empty when it isn't meant to pass everything on.
+                    : !room && fed || left > 0 && left < SOON_SECONDS ? SlotState.SHORT : SlotState.OK;
             rows.add(new Row(stuff.icon(), stuff.name(), Component.literal(amount(amount, stuff.isFluid())),
                     text("row.in", node.name, trend), state, node.pos()));
         }
@@ -593,12 +606,12 @@ final class LineAnalysis {
     }
 
     /** "3 × Macerator, Mixer" */
-    private static Component count(List<LineNode> nodes) {
+    private Component count(List<LineNode> nodes) {
         Map<Item, List<LineNode>> kinds = new LinkedHashMap<>();
         nodes.forEach(node -> kinds.computeIfAbsent(node.icon.getItem(), item -> new ArrayList<>()).add(node));
         MutableComponent text = Component.empty();
         for (List<LineNode> same : kinds.values()) {
-            text.append(text.getSiblings().isEmpty() ? "" : ", ").append(same.size() == 1 ? same.get(0).name
+            text.append(text.getSiblings().isEmpty() ? "" : ", ").append(same.size() == 1 ? name(same.get(0))
                     : Component.translatable("frequencylens.amount.item", same.size(), same.get(0).name));
         }
         return text;

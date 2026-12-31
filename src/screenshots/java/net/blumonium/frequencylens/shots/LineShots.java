@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /** Small production lines, each held back by something else, all running and watched side by side. */
@@ -170,19 +171,20 @@ final class LineShots {
     // ---- the lines -------------------------------------------------------------------------------
 
     private void plan() {
-        MachineDefinition mill = GTMachines.MACERATOR[GTValues.LV];
-        MachineDefinition press = GTMachines.COMPRESSOR[GTValues.LV];
-        MachineDefinition bath = GTMachines.CHEMICAL_BATH[GTValues.LV];
+        // GregTech's machines don't exist yet when this runs.
+        Supplier<MachineDefinition> mill = () -> GTMachines.MACERATOR[GTValues.LV];
+        Supplier<MachineDefinition> press = () -> GTMachines.COMPRESSOR[GTValues.LV];
+        Supplier<MachineDefinition> bath = () -> GTMachines.CHEMICAL_BATH[GTValues.LV];
         String busy = "Compressor: always running";
         line("a slow first machine", says("Compressor waits for Scute", "Macerator makes it and is always running"), line -> line
                 .drawer(0, A, 2000).pipe(1).machine(2, mill).pipe(3).drawer(4, B, 0).pipe(5).machine(6, press).pipe(7).chest(8).blame(2));
-        line("a line without enough to do", says("Compressor waits for Scute", "Macerator itself waits for Nautilus Shell", "runs out of it",
+        line("a line without enough to do", says("Compressor waits for Scute", "Macerator makes it, but waits for Nautilus Shell", "runs out of it",
                 "Nothing in this line fills that up"), line -> line.drawer(0, A, 0).pipe(1).machine(2, mill).pipe(3).machine(4, press)
                 .pipe(5).chest(6).supply(0, A, 175).blame(0));
         line("a slow pipe", says("Macerator waits for Popped", "There is enough in the", "It moves the most it can (4/s)"), line -> line
                 .drawer(0, BULK, 2000).pipe(1).machine(2, mill).pipe(3).chest(4).blame(1));
         line("a full chest", says("Compressor has no room for its Disc Fragment", "Chest it goes to is full", "Nothing takes it from there"),
-                line -> line.drawer(0, B, 2000).pipe(1).machine(2, press).pipe(3).chest(4, Items.COBBLESTONE).blame(4));
+                line -> line.drawer(0, B, 2000).pipe(1).machine(2, press).pipe(3).chest(4, Items.COBBLESTONE).output(2, C).blame(4));
         line("machines that push", says("Compressor waits for Scute", "Macerator makes it and is always running"), line -> line
                 .drawer(0, A, 2000).pipe(1).machine(2, mill).push(2).machine(3, press).push(3).chest(4).blame(2));
         line("covers instead of pipes", says(busy), line -> line.drawer(0, B, 2000).machine(1, press).conveyor(1, Direction.WEST, IO.IN)
@@ -208,7 +210,7 @@ final class LineShots {
         line("two machines sharing the work", says("Compressor waits for", "2 × ", "always running"), line -> line.drawer(0, A, 2000)
                 .pipe(1).plainPipe(1, 1).plainPipe(1, 2).machine(2, mill).machine(2, 2, mill).pipe(3).plainPipe(3, 1).pipe(3, 2)
                 .machine(4, press).pipe(5).chest(6).input(2, 0, A).input(2, 2, A));
-        line("a machine that is switched off", says("Compressor", "Macerator is switched off"), line -> line.drawer(0, A, 200).pipe(1)
+        line("a machine that is switched off", says("Compressor", "Macerator before it is switched off"), line -> line.drawer(0, A, 200).pipe(1)
                 .machine(2, mill).pipe(3).machine(4, press).pipe(5).chest(6).off(2).blame(2));
         line("a machine without power", says("Macerator lacks power"), line -> line.drawer(0, A, 200).pipe(1).machine(2, mill).pipe(3).chest(4)
                 .unpowered(2).blame(2));
@@ -252,7 +254,7 @@ final class LineShots {
     }
 
     /** One of them. Built along the x axis; its columns count from the west. */
-    private static final class Line {
+    private final class Line {
         final String name;
         final Predicate<LineReport> expected;
         private final Consumer<Line> setup;
@@ -294,6 +296,12 @@ final class LineShots {
             boolean goesOn = watch.tick(rig.player());
             if (watch.ticks() >= WATCH_TICKS || !goesOn) {
                 report = watch.report().tidy();
+                // Only the later ones count, as the first ones are slow in any program.
+                for (int i = 0; i < 20; i++) {
+                    long start = System.nanoTime();
+                    watch.report();
+                    spentReporting += i < 10 ? 0 : (System.nanoTime() - start) / 10;
+                }
                 mismatches = rig.mismatches(watch);
                 watch.stop();
                 done = true;
@@ -312,7 +320,7 @@ final class LineShots {
         }
 
         Line drawer(int x, Item item, int count) {
-            rig.drawer(at(x, 0, 0), new ItemStack(item, count));
+            rig.drawer(at(x, 0, 0), new ItemStack(item, Math.max(1, count)));
             return this;
         }
 
@@ -362,18 +370,23 @@ final class LineShots {
             return this;
         }
 
-        Line machine(int x, MachineDefinition machine) {
+        Line machine(int x, Supplier<MachineDefinition> machine) {
             return machine(x, 0, machine);
         }
 
-        Line machine(int x, int z, MachineDefinition machine) {
+        Line machine(int x, int z, Supplier<MachineDefinition> machine) {
             click = at(x, 0, z);
-            rig.machine(click, machine, true);
+            rig.machine(click, machine.get(), true);
             return this;
         }
 
         Line input(int x, int z, Item item) {
             rig.last(() -> ((WorkableTieredMachine) MetaMachine.getMachine(rig.level, at(x, 0, z))).importItems.setStackInSlot(0, new ItemStack(item, 8)));
+            return this;
+        }
+
+        Line output(int x, Item item) {
+            rig.last(() -> ((WorkableTieredMachine) MetaMachine.getMachine(rig.level, at(x, 0, 0))).exportItems.setStackInSlot(0, new ItemStack(item, 64)));
             return this;
         }
 
@@ -452,6 +465,7 @@ final class LineShots {
                 rig.drawer(in, new ItemStack(BULK, 2000));
                 rig.connect(LineRig.ITEMS, List.of(new LineRig.Face(in, Direction.SOUTH)), tower.items(IO.IN));
             }
+            rig.layPipes();
             return this;
         }
     }

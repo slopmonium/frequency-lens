@@ -281,6 +281,11 @@ final class MultiblockShots {
         director.step("multiblock: build", 500, this::build);
         director.waitForWorld();
         new LineShots(director).plan(this);
+    }
+
+    void planPlatline() {
+        director.step("multiblock: build", 500, this::build);
+        director.waitForWorld();
         new PlatlineShots(director).plan(this);
     }
 

@@ -58,6 +58,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 import java.util.function.Function;
 
 /** Builds a production line out of machines, storages and pipes, keeps it going, and takes it away again. */
@@ -75,7 +76,13 @@ final class LineRig {
     private final Set<BlockPos> powered = new LinkedHashSet<>();
     /** Filled or emptied by hand, so the pipes' counts can't add up. */
     private final Set<BlockPos> fed = new HashSet<>();
+    /** Those not drained any more. */
+    private final Set<BlockPos> drained = new HashSet<>();
     private int ticks;
+    private int networks;
+    private final List<Runnable> connections = new ArrayList<>();
+    /** Places where pipes have to start, so no other pipe may pass there. */
+    private final Set<BlockPos> reserved = new HashSet<>();
 
     LineRig(ServerLevel level, BlockPos origin) {
         this.level = level;
@@ -151,7 +158,7 @@ final class LineRig {
     void drawer(BlockPos pos, ItemStack stack) {
         set(pos, ShotDirector.facing(block("functionalstorage", "oak_1").defaultBlockState(), Direction.NORTH));
         var tile = (DrawerTile) level.getBlockEntity(pos);
-        tile.getHandler().insertItem(0, stack.copyWithCount(Math.max(1, stack.getCount())), false);
+        tile.getHandler().insertItem(0, stack, false);
         tile.setLocked(true);
     }
 
@@ -175,9 +182,30 @@ final class LineRig {
         every(10, () -> insert(pos, stack));
     }
 
-    void refill(BlockPos pos, FluidStack fluid) {
+    /** Keeps a tank from getting below a level. */
+    void refill(BlockPos pos, FluidStack fluid, int level) {
         fed.add(pos);
-        every(5, () -> insert(pos, fluid));
+        every(5, () -> {
+            if (this.level.getBlockEntity(pos).getCapability(ForgeCapabilities.FLUID_HANDLER)
+                    .map(tank -> tank.getFluidInTank(0).getAmount() < level).orElse(false)) {
+                insert(pos, fluid);
+            }
+        });
+    }
+
+    /** Takes away what a storage gets, as if something else used it. */
+    void drain(BlockPos pos) {
+        fed.add(pos);
+        every(20, () -> level.getBlockEntity(pos).getCapability(ForgeCapabilities.FLUID_HANDLER).ifPresent(tank -> {
+            if (!drained.contains(pos)) {
+                tank.drain(Math.max(0, tank.getFluidInTank(0).getAmount() - 1000), FluidAction.EXECUTE);
+            }
+        }));
+    }
+
+    /** From now on that something else doesn't. */
+    void stopDraining(BlockPos pos) {
+        drained.add(pos);
     }
 
     void insert(BlockPos pos, ItemStack stack) {
@@ -194,7 +222,11 @@ final class LineRig {
     // ---- machines --------------------------------------------------------------------------------
 
     void machine(BlockPos pos, MachineDefinition definition, boolean power) {
-        MultiblockShots.machine(level, pos, definition, Direction.NORTH);
+        machine(pos, definition, power, Direction.NORTH);
+    }
+
+    void machine(BlockPos pos, MachineDefinition definition, boolean power, Direction front) {
+        MultiblockShots.machine(level, pos, definition, front);
         placed.add(pos);
         if (power) {
             powered.add(pos);
@@ -308,16 +340,32 @@ final class LineRig {
      * closed, as a player would do with a wrench.
      */
     void connect(String kind, List<Face> from, List<Face> to) {
+        connections.add(() -> lay(kind, from, to));
+        Stream.concat(from.stream(), to.stream()).forEach(face -> reserved.add(face.next()));
+    }
+
+    /** Lays the pipes of all connections, once all the blocks they have to go around are there. */
+    void layPipes() {
+        connections.forEach(Runnable::run);
+        connections.clear();
+    }
+
+    private void lay(String kind, List<Face> from, List<Face> to) {
+        networks++;
         Set<BlockPos> laid = new LinkedHashSet<>();
         Map<BlockPos, Set<Direction>> open = new HashMap<>();
         List<Face> all = new ArrayList<>(from);
         all.addAll(to);
         for (Face face : all) {
-            BlockPos target = face.pos.relative(face.side);
+            BlockPos target = face.next();
             if (laid.isEmpty()) {
                 laid.add(target);
             } else if (!laid.contains(target)) {
-                List<BlockPos> path = PipeRouter.path(level, laid, target);
+                if (!level.isEmptyBlock(target)) {
+                    throw new IllegalStateException("No room for a pipe at the " + face.side + " of " + level.getBlockState(face.pos)
+                            + " at " + face.pos.subtract(origin) + ", as there is " + level.getBlockState(target));
+                }
+                List<BlockPos> path = PipeRouter.path(laid, target, pos -> level.isEmptyBlock(pos) && !reserved.contains(pos));
                 for (int i = 1; i < path.size(); i++) {
                     Direction ahead = PipeRouter.direction(path.get(i - 1), path.get(i));
                     open.computeIfAbsent(path.get(i - 1), key -> EnumSet.noneOf(Direction.class)).add(ahead);
@@ -347,6 +395,15 @@ final class LineRig {
 
     /** A side of a block that a pipe is to reach. */
     record Face(BlockPos pos, Direction side) {
+        /** Where the pipe has to start. */
+        BlockPos next() {
+            return pos.relative(side);
+        }
+    }
+
+    /** How many separate networks of pipes there are. */
+    int pipes() {
+        return networks;
     }
 
     // ---- checking --------------------------------------------------------------------------------
