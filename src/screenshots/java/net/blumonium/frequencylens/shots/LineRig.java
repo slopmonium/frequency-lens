@@ -38,6 +38,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Clearable;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -136,6 +137,8 @@ final class LineRig {
     }
 
     void remove() {
+        // Or everything in the chests would lie around.
+        placed.forEach(pos -> Clearable.tryClear(level.getBlockEntity(pos)));
         placed.forEach(pos -> level.setBlock(pos, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS));
     }
 

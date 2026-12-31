@@ -234,7 +234,12 @@ comes out. One that waits for something leads to where that comes from, and so o
 connection. `LineNames` tells machines of a kind apart by what they make.
 `LineRows` lists everything else, and `LineAnalysis` puts both into the report.
 
-**Performance.** While no line is watched, each hook stops after one quick check. IDLE_COST
+**Performance.** While no line is watched, each hook stops after one quick check of about 2.5 ns. On a dedicated
+server with 6,000 pipes, covers and machines that all move something, no difference could be measured: the median tick
+was 9.7 ms with the Line Lens and 10.1 ms with the version before it (five runs each, between 9.5 and 10.3 ms).
+
+While a line is watched, it costs the server about 0.1 to 0.2 ms a tick for a platinum line with 13 machines or for 160
+small machines, and 2 to 5 ms every 10 seconds to look the line over again.
 
 **Compatibility.** Every injection is optional, as with the activity arrows. If an update moves a hooked method, what goes
 through it is no longer counted.

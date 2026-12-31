@@ -615,6 +615,7 @@ public final class ShotDirector {
             teleport(anchor, 0.0F, 18.0F);
         });
         step("emi: open the lens menu", 2000, () -> mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND));
+        check("the lens menu opens for EMI", 10000, () -> mc.screen instanceof net.blumonium.frequencylens.client.LensScreen);
         // --- EMI drag and drop: a real EMI drag of a gold ingot released over the phantom slot ---
         step("emi: start drag", 1000, this::startEmiDrag);
         step("shot: emi dragging", 1500, () -> shot("13_emi_dragging_onto_slot.png"));
