@@ -1,6 +1,7 @@
 package net.blumonium.frequencylens;
 
 import net.blumonium.frequencylens.item.FrequencyLensItem;
+import net.blumonium.frequencylens.item.LineLensItem;
 import net.blumonium.frequencylens.item.MultiblockLensItem;
 import net.blumonium.frequencylens.menu.LensMenu;
 import net.blumonium.frequencylens.multiblock.Multiblocks;
@@ -29,7 +30,7 @@ import org.slf4j.LoggerFactory;
  * Frequency Lens: a small Functional Storage add-on that reveals every Ender Drawer sharing a frequency
  * with the one you right-click, and finds the nearby ender storage holding an item or fluid. With
  * GregTech CEu Modern (StarT fork) installed it also covers Ender Item and Ender Fluid Link covers, and the
- * Multiblock Lens finds out why a multiblock won't form or run.
+ * Multiblock Lens finds out why a multiblock won't form or run, and the Line Lens what holds back a line of machines.
  */
 @Mod(FrequencyLens.MOD_ID)
 public final class FrequencyLens {
@@ -44,6 +45,10 @@ public final class FrequencyLens {
     /** Always registered, so registries match whether or not GregTech is installed; only useful with it. */
     public static final RegistryObject<MultiblockLensItem> MULTIBLOCK_LENS = ITEMS.register("multiblock_lens",
             () -> new MultiblockLensItem(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)));
+
+    /** As above. */
+    public static final RegistryObject<LineLensItem> LINE_LENS = ITEMS.register("line_lens",
+            () -> new LineLensItem(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON)));
 
     public static final DeferredRegister<MenuType<?>> MENUS = DeferredRegister.create(ForgeRegistries.MENU_TYPES, MOD_ID);
 
@@ -89,6 +94,7 @@ public final class FrequencyLens {
             event.accept(FREQUENCY_LENS);
             if (Multiblocks.inspector() != null) {
                 event.accept(MULTIBLOCK_LENS);
+                event.accept(LINE_LENS);
             }
         }
     }

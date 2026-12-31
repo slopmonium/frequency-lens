@@ -1,4 +1,4 @@
-"""Generates the item textures of both lenses: one shape, with its own colours and glass for each.
+"""Generates the item textures of the lenses: one shape, with its own colours and glass for each.
 
 Usage: python3 tools/gen_lens_icons.py [output_dir]
 """
@@ -77,3 +77,9 @@ lens("multiblock_lens", {
     "G": (36, 52, 86), "g": (27, 39, 66),
 }, block(6, 4, TEAL, TEAL_DARK) + block(10, 4, RED, RED_DARK)
    + block(6, 8, TEAL, TEAL_DARK) + block(10, 8, TEAL, TEAL_DARK))
+# Three machines on a pipe, with the slow one marked
+lens("line_lens", {
+    "o": (22, 32, 30), "H": (150, 104, 62), "h": (104, 70, 40), "R": (222, 146, 84), "r": (150, 84, 42),
+    "G": (24, 62, 66), "g": (17, 45, 50),
+}, [(x, 7, (120, 140, 150)) for x in range(5, 13)] + block(5, 6, TEAL, TEAL_DARK) + block(8, 6, RED, RED_DARK)
+   + block(11, 6, TEAL, TEAL_DARK) + [(7, 4, WHITE), (8, 4, WHITE)])

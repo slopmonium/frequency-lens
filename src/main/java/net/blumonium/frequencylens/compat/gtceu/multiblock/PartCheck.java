@@ -30,7 +30,7 @@ final class PartCheck {
     private static final String[] MAINTENANCE_TOOLS =
             {"wrench", "screwdriver", "soft_mallet", "hard_hammer", "wire_cutter", "crowbar"};
 
-    private static final boolean AE2 = ModList.get().isLoaded("ae2");
+    static final boolean AE2 = ModList.get().isLoaded("ae2");
 
     private PartCheck() {
     }

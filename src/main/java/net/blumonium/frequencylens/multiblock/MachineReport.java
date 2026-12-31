@@ -54,12 +54,12 @@ public record MachineReport(ItemStack icon, Component name, Component status, Li
             return items.isEmpty() && fluid.isEmpty();
         }
 
-        void write(FriendlyByteBuf buf) {
+        public void write(FriendlyByteBuf buf) {
             buf.writeCollection(items, FriendlyByteBuf::writeItem);
             buf.writeFluidStack(fluid);
         }
 
-        static Icon read(FriendlyByteBuf buf) {
+        public static Icon read(FriendlyByteBuf buf) {
             return new Icon(buf.readList(FriendlyByteBuf::readItem), buf.readFluidStack());
         }
     }
@@ -70,12 +70,12 @@ public record MachineReport(ItemStack icon, Component name, Component status, Li
             return new Problem(Icon.NONE, text);
         }
 
-        void write(FriendlyByteBuf buf) {
+        public void write(FriendlyByteBuf buf) {
             icon.write(buf);
             buf.writeComponent(text);
         }
 
-        static Problem read(FriendlyByteBuf buf) {
+        public static Problem read(FriendlyByteBuf buf) {
             return new Problem(Icon.read(buf), buf.readComponent());
         }
     }

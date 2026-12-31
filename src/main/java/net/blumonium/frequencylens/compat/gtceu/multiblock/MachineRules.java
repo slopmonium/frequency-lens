@@ -7,6 +7,8 @@ import com.gregtechceu.gtceu.api.capability.recipe.IO;
 import com.gregtechceu.gtceu.api.capability.recipe.IRecipeHandler;
 import com.gregtechceu.gtceu.api.capability.recipe.ItemRecipeCapability;
 import com.gregtechceu.gtceu.api.capability.recipe.RecipeCapability;
+import com.gregtechceu.gtceu.api.machine.MetaMachine;
+import com.gregtechceu.gtceu.api.machine.feature.IRecipeLogicMachine;
 import com.gregtechceu.gtceu.api.machine.multiblock.WorkableMultiblockMachine;
 import com.gregtechceu.gtceu.api.machine.trait.NotifiableEnergyContainer;
 import com.gregtechceu.gtceu.api.pattern.util.RelativeDirection;
@@ -92,7 +94,7 @@ final class MachineRules {
     }
 
     /** What {@code machine} needs for this recipe besides its ingredients. */
-    void forRecipe(WorkableMultiblockMachine machine, GTRecipe recipe, List<Problem> problems) {
+    void forRecipe(IRecipeLogicMachine machine, GTRecipe recipe, List<Problem> problems) {
         if (machine instanceof FusionReactorMachine reactor) {
             fusion(reactor, recipe, problems);
         }
@@ -143,7 +145,7 @@ final class MachineRules {
     }
 
     /** Some large machines refuse to work in thick carbon monoxide, which GregTech doesn't mention. */
-    static boolean isPolluted(WorkableMultiblockMachine machine) {
+    static boolean isPolluted(MetaMachine machine) {
         if (!ConfigHolder.INSTANCE.gameplay.environmentalHazards || !(machine.getLevel() instanceof ServerLevel level)) {
             return false;
         }

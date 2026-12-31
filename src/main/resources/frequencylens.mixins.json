@@ -9,8 +9,17 @@
     "fs.CompactingInventoryHandlerMixin",
     "fs.ConnectedDrawersMixin",
     "fs.EnderDrawerTileMixin",
+    "gtceu.ConveyorCoverMixin",
     "gtceu.EnderFluidLinkCoverMixin",
-    "gtceu.EnderItemLinkCoverMixin"
+    "gtceu.EnderItemLinkCoverMixin",
+    "gtceu.FluidPipeBlockEntityMixin",
+    "gtceu.FluidPushMixin",
+    "gtceu.ItemNetHandlerMixin",
+    "gtceu.ItemPushMixin",
+    "gtceu.PipeTankListMixin",
+    "gtceu.PumpCoverMixin",
+    "pipez.FluidPipeTypeMixin",
+    "pipez.ItemPipeTypeMixin"
   ],
   "injectors": {
     "defaultRequire": 0

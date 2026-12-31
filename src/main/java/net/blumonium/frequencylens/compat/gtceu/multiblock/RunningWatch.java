@@ -52,10 +52,7 @@ abstract class RunningWatch implements Observation {
     int idle;
     int ticks;
 
-    private RecipeLogic.Status status;
-    private int progress;
-    private int duration;
-    private long runningTime;
+    private final WorkClock clock;
 
     RunningWatch(WorkableMultiblockMachine machine, ItemStack icon, Component name) {
         this.machine = machine;
@@ -63,7 +60,7 @@ abstract class RunningWatch implements Observation {
         this.icon = icon;
         this.name = name;
         this.recipe = logic.getLastRecipe();
-        remember();
+        this.clock = new WorkClock(logic);
     }
 
     static RunningWatch of(WorkableMultiblockMachine machine, ItemStack icon, Component name, RecipeCheck recipes) {
@@ -76,37 +73,25 @@ abstract class RunningWatch implements Observation {
                 : new ProcessingWatch(machine, icon, name, recipes);
     }
 
-    private void remember() {
-        status = logic.getStatus();
-        progress = logic.getProgress();
-        duration = logic.getDuration();
-        runningTime = logic.getTotalContinuousRunningTime();
-    }
-
     @Override
     public final boolean sample() {
         if (machine.isInValid() || !machine.isFormed()) {
             return false;
         }
-        boolean wasActive = status == RecipeLogic.Status.WORKING || status == RecipeLogic.Status.WAITING;
-        // GregTech counts the ticks a machine works in a row, but starts over when it finishes and goes idle.
-        boolean finished = wasActive && logic.isIdle() && progress + 1 >= duration;
-        boolean works = finished || logic.getTotalContinuousRunningTime() > runningTime;
-        boolean begins = (logic.isWorking() || logic.isWaiting()) && logic.getProgress() == 0 && (works || !wasActive);
+        clock.tick();
         GTRecipe ran = recipe;
         if (logic.getLastRecipe() != null) {
             recipe = logic.getLastRecipe();
         }
-        remember();
         ticks++;
-        if (works) {
+        if (clock.works()) {
             worked++;
-        } else if (status == RecipeLogic.Status.WAITING) {
+        } else if (clock.waits()) {
             waited++;
         } else {
             idle++;
         }
-        sample(works ? ran : null, begins);
+        sample(clock.works() ? ran : null, clock.begins());
         return true;
     }
 

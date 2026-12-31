@@ -12,10 +12,11 @@ import java.util.Set;
 /**
  * Applies the hooks for an optional mod only when that mod is installed. Functional Storage is required,
  * so its hooks always apply. Every injection is optional ({@code defaultRequire: 0}): if a mod update
- * moves a hooked method, the activity arrows stop showing for it instead of the game failing to start.
+ * moves a hooked method, the lens no longer sees what it does instead of the game failing to start.
  */
 public final class FrequencyLensMixinPlugin implements IMixinConfigPlugin {
-    private static final String GTCEU_PACKAGE = FrequencyLensMixinPlugin.class.getPackageName() + ".gtceu.";
+    /** Hooks for Functional Storage are in here; those for other mods are in packages named after them. */
+    private static final String REQUIRED_MOD = "fs";
 
     @Override
     public void onLoad(String mixinPackage) {
@@ -28,10 +29,9 @@ public final class FrequencyLensMixinPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        if (mixinClassName.startsWith(GTCEU_PACKAGE)) {
-            return isLoaded("gtceu");
-        }
-        return true;
+        String group = mixinClassName.substring(FrequencyLensMixinPlugin.class.getPackageName().length() + 1);
+        String mod = group.substring(0, group.indexOf('.'));
+        return mod.equals(REQUIRED_MOD) || isLoaded(mod);
     }
 
     private static boolean isLoaded(String modId) {

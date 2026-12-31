@@ -2,6 +2,7 @@ package net.blumonium.frequencylens.compat.gtceu.multiblock;
 
 import appeng.api.networking.IManagedGridNode;
 import com.gregtechceu.gtceu.api.capability.IControllable;
+import com.gregtechceu.gtceu.api.machine.MetaMachine;
 import com.gregtechceu.gtceu.api.machine.feature.multiblock.IMultiPart;
 import com.gregtechceu.gtceu.integration.ae2.machine.MEPatternBufferPartMachine;
 import com.gregtechceu.gtceu.integration.ae2.machine.MEPatternBufferProxyPartMachine;
@@ -16,6 +17,11 @@ final class MeParts {
 
     static boolean isMePart(IMultiPart part) {
         return part instanceof IGridConnectedMachine || part instanceof MEPatternBufferProxyPartMachine;
+    }
+
+    /** These take items and fluids, whatever kind of hatch they count as. */
+    static boolean isPatternBuffer(MetaMachine machine) {
+        return machine instanceof MEPatternBufferPartMachine || machine instanceof MEPatternBufferProxyPartMachine;
     }
 
     /** Why a part gets nothing from its network, or passes nothing on to it. */

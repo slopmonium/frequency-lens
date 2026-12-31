@@ -1,5 +1,6 @@
 package net.blumonium.frequencylens.network;
 
+import net.blumonium.frequencylens.line.LineWatcher;
 import net.blumonium.frequencylens.multiblock.MachineWatcher;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
@@ -23,7 +24,9 @@ public record StopWatchPacket(int watch) {
         ServerPlayer player = context.getSender();
         context.enqueueWork(() -> {
             if (player != null) {
+                // Their numbers never overlap, so only one of these knows it.
                 MachineWatcher.stop(player, packet.watch);
+                LineWatcher.stop(player, packet.watch);
             }
         });
         context.setPacketHandled(true);

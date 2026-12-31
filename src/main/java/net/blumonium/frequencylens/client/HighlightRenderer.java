@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.blumonium.frequencylens.FrequencyLens;
 import net.blumonium.frequencylens.LensConfig;
 import net.blumonium.frequencylens.activity.ActivityTracker;
+import net.blumonium.frequencylens.client.multiblock.LineState;
 import net.blumonium.frequencylens.client.multiblock.StructureState;
 import net.blumonium.frequencylens.item.LensData;
 import net.blumonium.frequencylens.network.HighlightChannel;
@@ -84,7 +85,8 @@ public final class HighlightRenderer {
         List<HighlightTarget> frequencyDrawers = visibleTargets(HighlightChannel.FREQUENCY);
         List<HighlightTarget> itemDrawers = visibleTargets(HighlightChannel.SEARCH);
         List<HighlightTarget> structure = StructureState.visibleTargets();
-        if (frequencyDrawers.isEmpty() && itemDrawers.isEmpty() && structure.isEmpty()) {
+        List<HighlightTarget> line = LineState.visibleTargets();
+        if (frequencyDrawers.isEmpty() && itemDrawers.isEmpty() && structure.isEmpty() && line.isEmpty()) {
             return;
         }
 
@@ -96,6 +98,7 @@ public final class HighlightRenderer {
         IntFunction<float[]> frequencyColors = group -> FREQUENCY_COLOR;
         IntFunction<float[]> searchColors = searchColors();
         IntFunction<float[]> structureColors = group -> rgb(StructureState.COLOURS[group]);
+        IntFunction<float[]> lineColors = group -> rgb(LineState.COLOUR);
 
         PoseStack poseStack = event.getPoseStack();
         poseStack.pushPose();
@@ -108,6 +111,7 @@ public final class HighlightRenderer {
             addFills(fill, matrix, frequencyDrawers, camera, maxDistanceSq, frequencyColors, 0.004D, fillAlpha);
             addFills(fill, matrix, itemDrawers, camera, maxDistanceSq, searchColors, 0.012D, fillAlpha);
             addFills(fill, matrix, structure, camera, maxDistanceSq, structureColors, 0.004D, fillAlpha);
+            addFills(fill, matrix, line, camera, maxDistanceSq, lineColors, 0.004D, fillAlpha);
             buffers.endBatch(LensRenderTypes.FILL_THROUGH_WALLS);
         }
 
@@ -116,6 +120,7 @@ public final class HighlightRenderer {
         // Search matches are drawn slightly larger so both outlines stay visible on the same storage.
         addOutlines(poseStack, lines, itemDrawers, camera, maxDistanceSq, searchColors, 0.05D);
         addOutlines(poseStack, lines, structure, camera, maxDistanceSq, structureColors, 0.006D);
+        addOutlines(poseStack, lines, line, camera, maxDistanceSq, lineColors, 0.006D);
         buffers.endBatch(LensRenderTypes.OUTLINE_THROUGH_WALLS);
 
         if (LensSettings.TRACERS.isOnForHeldLens(minecraft.player)) {
@@ -219,6 +224,7 @@ public final class HighlightRenderer {
         HighlightState.clearAll();
         ActivityState.clear();
         StructureState.clear();
+        LineState.clear();
     }
 
     /** Each search match's frequency colour, as {r, g, b}. */

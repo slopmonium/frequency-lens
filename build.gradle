@@ -170,6 +170,9 @@ dependencies {
     // EMI is optional: compile against it, and load it in development runs to test the integration.
     modCompileOnly "maven.modrinth:emi:${emi_version}"
     modRuntimeOnly "maven.modrinth:emi:${emi_version}"
+    // Pipez is optional as well: the Line Lens follows its pipes. Its licence doesn't allow bundling it.
+    modCompileOnly "maven.modrinth:pipez:${pipez_version}"
+    modRuntimeOnly "maven.modrinth:pipez:${pipez_version}"
     // GregTech CEu Modern (StarT fork) is optional too: its Ender Item/Fluid Link covers are searched
     // when it is installed. Dev only: compiled against and loaded in dev runs, never bundled or required.
     // Its libraries (LDLib, Registrate, Configuration) ship inside its jar, so nothing transitive is needed.

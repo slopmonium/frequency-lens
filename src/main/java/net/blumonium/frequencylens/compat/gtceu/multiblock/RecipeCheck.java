@@ -9,6 +9,7 @@ import com.gregtechceu.gtceu.api.capability.recipe.IO;
 import com.gregtechceu.gtceu.api.capability.recipe.ItemRecipeCapability;
 import com.gregtechceu.gtceu.api.capability.recipe.RecipeCapability;
 import com.gregtechceu.gtceu.api.machine.feature.IOverclockMachine;
+import com.gregtechceu.gtceu.api.machine.feature.IRecipeLogicMachine;
 import com.gregtechceu.gtceu.api.machine.feature.multiblock.IMultiController;
 import com.gregtechceu.gtceu.api.machine.multiblock.CoilWorkableElectricMultiblockMachine;
 import com.gregtechceu.gtceu.api.machine.multiblock.WorkableMultiblockMachine;
@@ -183,11 +184,34 @@ final class RecipeCheck {
     }
 
     /** What the machine lacks to run {@code recipe} once more. */
-    RecipeMatch nextRun(WorkableMultiblockMachine machine, GTRecipe recipe) {
+    RecipeMatch nextRun(IRecipeLogicMachine machine, GTRecipe recipe) {
         Hatches hatches = new Hatches(machine);
         Candidate candidate = score(recipe, recipe.recipeType, hatches, 0);
         return explain(machine, candidate == null ? new Candidate(recipe, recipe.recipeType, hatches.all, 0) : candidate,
                 hatches, false, false, true);
+    }
+
+    // For machines in a line, which are looked at often: only what is asked, without words.
+
+    /** The ingredients of {@code recipe} that the machine lacks, wholly or in part. */
+    static List<Need> missing(IRecipeLogicMachine machine, GTRecipe recipe) {
+        Hatches hatches = new Hatches(machine);
+        Candidate candidate = score(recipe, recipe.recipeType, hatches, 0);
+        Hatches.Group.Supply supply = (candidate == null ? hatches.all : candidate.group).supply();
+        return Need.inputs(recipe).stream().filter(need -> supply.take(need) < need.amount()).toList();
+    }
+
+    /** The products of {@code recipe} that the machine has no room for. */
+    static List<Icon> stuck(IRecipeLogicMachine machine, GTRecipe recipe) {
+        return outputs(machine, recipe, false, new ArrayList<>()).stream().filter(slot -> slot.state() == SlotState.MISSING)
+                .map(Slot::icon).toList();
+    }
+
+    /** The recipe that fits best what the machine holds. Goes through all of them, which takes milliseconds. */
+    @Nullable
+    static GTRecipe closest(IRecipeLogicMachine machine) {
+        List<Candidate> candidates = search(machine, new Hatches(machine));
+        return candidates.isEmpty() ? null : candidates.get(0).recipe;
     }
 
     /** Machines that work without a recipe list. */
@@ -276,7 +300,7 @@ final class RecipeCheck {
     private record Candidate(GTRecipe recipe, GTRecipeType type, Hatches.Group group, double score) {
     }
 
-    private static List<Candidate> search(WorkableMultiblockMachine machine, Hatches hatches) {
+    private static List<Candidate> search(IRecipeLogicMachine machine, Hatches hatches) {
         // GregTech's lookup lists a recipe once for every way to find it.
         Map<ResourceLocation, Candidate> found = new HashMap<>();
         GTRecipeType active = machine.getRecipeType();
@@ -351,7 +375,7 @@ final class RecipeCheck {
 
     // ---- explaining one recipe -------------------------------------------------------------------
 
-    private RecipeMatch explain(WorkableMultiblockMachine machine, Candidate candidate, Hatches hatches, boolean started,
+    private RecipeMatch explain(IRecipeLogicMachine machine, Candidate candidate, Hatches hatches, boolean started,
                                 boolean dynamoFull, boolean machineProblems) {
         GTRecipe recipe = candidate.recipe;
         List<Problem> problems = new ArrayList<>();
@@ -367,8 +391,8 @@ final class RecipeCheck {
         power(machine, recipe, problems);
         otherInputs(machine, recipe, started, problems);
         conditions(machine, recipe, problems);
-        if (!started) { // GregTech only asks before a recipe starts
-            DataHatches.refusing(machine, recipe, problems);
+        if (!started && machine instanceof IMultiController multiblock) { // GregTech only asks before a recipe starts
+            DataHatches.refusing(multiblock, recipe, problems);
         }
         rules.forRecipe(machine, recipe, problems);
         if (problems.isEmpty() && !started && !dynamoFull) { // GregTech's reason would only be the dynamo again
@@ -409,7 +433,7 @@ final class RecipeCheck {
         return slots;
     }
 
-    private static List<Slot> outputs(WorkableMultiblockMachine machine, GTRecipe original, boolean started,
+    private static List<Slot> outputs(IRecipeLogicMachine machine, GTRecipe original, boolean started,
                                       List<Problem> problems) {
         GTRecipe recipe = machine.getOutputLimits().isEmpty() ? original
                 : RecipeHelper.trimRecipeOutputs(original, machine.getOutputLimits());
@@ -495,7 +519,7 @@ final class RecipeCheck {
      * The recipe as it was before GregTech overclocked it and ran several at once. GregTech remembers that only
      * while the machine runs, and not always then.
      */
-    static GTRecipe unscaled(WorkableMultiblockMachine machine, GTRecipe recipe) {
+    static GTRecipe unscaled(IRecipeLogicMachine machine, GTRecipe recipe) {
         GTRecipe origin = machine.getRecipeLogic().getLastOriginRecipe();
         if (origin != null && origin.id.equals(recipe.id)) {
             return origin;
@@ -508,14 +532,14 @@ final class RecipeCheck {
      * Only the recipe itself has to stay within the voltage of the best energy hatch. With more amps, GregTech
      * overclocks it past that: a 4 A hatch by one tier, a 16 A one by two.
      */
-    private static boolean voltageTooLow(WorkableMultiblockMachine machine, GTRecipe recipe) {
+    static boolean voltageTooLow(IRecipeLogicMachine machine, GTRecipe recipe) {
         GTRecipe origin = unscaled(machine, recipe);
         boolean scaled = origin.ocLevel > 0 || origin.parallels > 1; // so it has run already
         return !scaled && !origin.getInputEUt().isEmpty() && RecipeHelper.getRecipeEUtTier(origin) > highestTier(machine);
     }
 
     /** Says so when only the amps would be enough, which many would take for enough. */
-    private static Problem voltageProblem(WorkableMultiblockMachine machine, GTRecipe recipe) {
+    private static Problem voltageProblem(IRecipeLogicMachine machine, GTRecipe recipe) {
         int needed = RecipeHelper.getRecipeEUtTier(unscaled(machine, recipe));
         int allowed = highestTier(machine);
         boolean amps = machine instanceof IOverclockMachine overclock
@@ -524,12 +548,12 @@ final class RecipeCheck {
         return Problem.of(PartCheck.text(key, voltage(needed), voltage(allowed)));
     }
 
-    private static int highestTier(WorkableMultiblockMachine machine) {
+    private static int highestTier(IRecipeLogicMachine machine) {
         return machine instanceof IOverclockMachine overclock ? overclock.getMaxOverclockTier()
                 : machine instanceof SteamParallelMultiblockMachine ? MachineRules.STEAM_TIER : GTValues.MAX;
     }
 
-    private static void power(WorkableMultiblockMachine machine, GTRecipe recipe, List<Problem> problems) {
+    private static void power(IRecipeLogicMachine machine, GTRecipe recipe, List<Problem> problems) {
         if (machine instanceof CoilWorkableElectricMultiblockMachine coils && recipe.data.contains("ebf_temp")) {
             int needed = recipe.data.getInt("ebf_temp");
             // As in GTRecipeModifiers#ebfOverclock: every voltage tier above MV adds 100 K.
@@ -572,7 +596,7 @@ final class RecipeCheck {
     }
 
     /** Computation, and whatever kinds of input an add-on brings. */
-    private static void otherInputs(WorkableMultiblockMachine machine, GTRecipe recipe, boolean started,
+    private static void otherInputs(IRecipeLogicMachine machine, GTRecipe recipe, boolean started,
                                     List<Problem> problems) {
         for (boolean tick : new boolean[] {false, true}) {
             if (started && !tick) {
@@ -595,12 +619,13 @@ final class RecipeCheck {
         }
     }
 
-    private static Component computation(WorkableMultiblockMachine machine, List<Content> contents) {
+    private static Component computation(IRecipeLogicMachine machine, List<Content> contents) {
         long needed = contents.stream().mapToLong(content -> CWURecipeCapability.CAP.of(content.content)).sum();
-        return PartCheck.text("computation", number(needed), number(GregTech.adapter().computation(machine)));
+        return PartCheck.text("computation", number(needed),
+                number(machine instanceof WorkableMultiblockMachine multiblock ? GregTech.adapter().computation(multiblock) : 0));
     }
 
-    private static void conditions(WorkableMultiblockMachine machine, GTRecipe recipe, List<Problem> problems) {
+    private static void conditions(IRecipeLogicMachine machine, GTRecipe recipe, List<Problem> problems) {
         RecipeLogic logic = machine.getRecipeLogic();
         Map<Object, List<RecipeCondition<?>>> anyOf = new LinkedHashMap<>();
         for (RecipeCondition<?> condition : recipe.conditions) {
@@ -630,7 +655,7 @@ final class RecipeCheck {
     }
 
     /** Nothing found so far: pass on GregTech's own reason, or say the recipe should start. */
-    private void verdict(WorkableMultiblockMachine machine, GTRecipe recipe, List<Problem> problems, boolean machineProblems) {
+    private void verdict(IRecipeLogicMachine machine, GTRecipe recipe, List<Problem> problems, boolean machineProblems) {
         RecipeLogic logic = machine.getRecipeLogic();
         ActionResult match;
         try {
@@ -646,7 +671,8 @@ final class RecipeCheck {
                     : Component.translatable("frequencylens.machine.problem.gregtech", reason)));
             return;
         }
-        Problem parallel = MachineRules.parallelMinimum(machine, recipe);
+        Problem parallel = machine instanceof WorkableMultiblockMachine multiblock
+                ? MachineRules.parallelMinimum(multiblock, recipe) : null;
         if (parallel != null) {
             problems.add(parallel);
             return;
@@ -655,7 +681,7 @@ final class RecipeCheck {
         if (refusal != null && refusal.reason() != null && !isGeneric(refusal.reason())) {
             problems.add(Problem.of(PartCheck.text("gregtech", refusal.reason())));
         } else if (refusal != null && !machineProblems) { // which would be the reason
-            problems.add(Problem.of(PartCheck.text(MachineRules.isPolluted(machine) ? "polluted" : "unknown")));
+            problems.add(Problem.of(PartCheck.text(MachineRules.isPolluted(machine.self()) ? "polluted" : "unknown")));
         }
     }
 

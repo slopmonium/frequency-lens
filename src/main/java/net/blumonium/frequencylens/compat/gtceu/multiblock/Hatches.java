@@ -2,10 +2,10 @@ package net.blumonium.frequencylens.compat.gtceu.multiblock;
 
 import com.gregtechceu.gtceu.api.capability.recipe.FluidRecipeCapability;
 import com.gregtechceu.gtceu.api.capability.recipe.IO;
+import com.gregtechceu.gtceu.api.capability.recipe.IRecipeCapabilityHolder;
 import com.gregtechceu.gtceu.api.capability.recipe.IRecipeHandler;
 import com.gregtechceu.gtceu.api.capability.recipe.ItemRecipeCapability;
 import com.gregtechceu.gtceu.api.capability.recipe.RecipeCapability;
-import com.gregtechceu.gtceu.api.machine.multiblock.WorkableMultiblockMachine;
 import com.gregtechceu.gtceu.api.machine.trait.RecipeHandlerGroup;
 import com.gregtechceu.gtceu.api.machine.trait.RecipeHandlerGroupColor;
 import com.gregtechceu.gtceu.api.machine.trait.RecipeHandlerGroupDistinctness;
@@ -22,14 +22,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** What a multiblock's input hatches hold, split up the way GregTech combines them for a recipe. */
+/** What a machine's input hatches hold, split up the way GregTech combines them for a recipe. */
 final class Hatches {
     /** Everything held, whatever bus it is in. */
     final Group all = new Group();
     /** The sets of buses GregTech tries: plain ones, each colour, and each distinct bus with the plain ones. */
     final List<Group> groups = new ArrayList<>();
 
-    Hatches(WorkableMultiblockMachine machine) {
+    Hatches(IRecipeCapabilityHolder machine) {
         List<RecipeHandlerList> shared = new ArrayList<>();
         Map<RecipeHandlerGroup, List<RecipeHandlerList>> coloured = new LinkedHashMap<>();
         List<RecipeHandlerList> distinct = new ArrayList<>();

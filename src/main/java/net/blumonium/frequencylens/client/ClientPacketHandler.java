@@ -1,9 +1,11 @@
 package net.blumonium.frequencylens.client;
 
+import net.blumonium.frequencylens.client.multiblock.LineReportScreen;
 import net.blumonium.frequencylens.client.multiblock.MachineReportScreen;
 import net.blumonium.frequencylens.client.multiblock.StructureState;
 import net.blumonium.frequencylens.network.ActivityPacket;
 import net.blumonium.frequencylens.network.HighlightPacket;
+import net.blumonium.frequencylens.network.LineReportPacket;
 import net.blumonium.frequencylens.network.MachineReportPacket;
 import net.blumonium.frequencylens.network.StructurePacket;
 import net.minecraft.client.Minecraft;
@@ -29,6 +31,10 @@ public final class ClientPacketHandler {
         if (minecraft.level != null) {
             StructureState.set(minecraft.level.dimension(), packet.report());
         }
+    }
+
+    public static void handleLineReport(LineReportPacket packet) {
+        LineReportScreen.show(packet);
     }
 
     public static void handleMachineReport(MachineReportPacket packet) {
