@@ -56,6 +56,7 @@ final class MachineRules {
 
     /** What a machine needs whichever recipe it runs, and will miss even while it is running. */
     static void always(WorkableMultiblockMachine machine, List<Problem> problems) {
+        DataHatches.unconnected(machine, problems);
         if (machine instanceof LargeCombustionEngineMachine engine) {
             FluidStack lubricant = GTMaterials.Lubricant.getFluid(1);
             if (!RecipeHelper.matchRecipe(engine, GTRecipeBuilder.ofRaw().inputFluids(lubricant).buildRawRecipe()).isSuccess()) {

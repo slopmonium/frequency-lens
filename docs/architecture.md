@@ -189,6 +189,7 @@ GregTech often doesn't say so. These rules are repeated in classes of their own:
 | Class | What it knows |
 |---|---|
 | `PartCheck`, `MeParts` | What can be wrong with a hatch or bus itself. `MeParts` is only loaded with AE2 |
+| `DataHatches` | Which data hatches turn a recipe down, and where their optical cables lead |
 | `MachineRules` | What a kind of machine needs on top of a recipe, such as lubricant or fusion start-up energy |
 | `OwnLogic` | Machines that don't use a recipe list: drills, power storage, computers, the pump and the charcoal pile |
 | `FormingRules` | What a machine checks after its pattern has matched |

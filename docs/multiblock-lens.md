@@ -82,7 +82,8 @@ slot to see the amounts.*
 | Inputs | Missing or too few items and fluids, the programmed circuit, and ingredients split over separate buses |
 | Outputs | No room, or no output bus or hatch |
 | Power | Voltage too low, not enough energy or steam, and coils too cold |
-| Recipe | Wrong machine mode, missing research or computation, and conditions such as a cleanroom |
+| Recipe | Wrong machine mode, missing computation, and conditions such as a cleanroom |
+| Data hatches | Research that the hatch or the data bank connected to it lacks, and an optical hatch without a cable or a running data bank, which stops every recipe |
 | Generators | A full dynamo hatch, a missing or blocked rotor, no lubricant, and blocked air intakes |
 | Machine | Turned off, maintenance problems, a blocked muffler, and too much carbon monoxide in the air |
 | Hatches | Switched off, no powered ME network or channel, and a pattern buffer proxy that isn't linked |
@@ -130,7 +131,8 @@ Some multiblocks don't work from a list of recipes. The lens checks what each of
 | Fluid drilling rig, bedrock ore miner | No deposit under the chunk, power, and room for the product |
 | Large miner | Power, drilling fluid in the first tank, full output buses, and whether it is done |
 | Active transformer, power substation | No power coming in, full dynamo hatches, and how much is stored |
-| Data bank, network switch, central monitor | Power, and connected computers that need a bridge component |
+| Data bank | Power, no research in it, and reception hatches that reach no running data bank |
+| Network switch, central monitor | Power, and connected computers that need a bridge component |
 | Computation array (HPCA) | Power, cooling, coolant, overheating, and damaged components |
 | Primitive pump | How much it pumps, a biome without water, and a full hatch |
 | Charcoal pile igniter | Air between the logs, and whether it still has to be lit |

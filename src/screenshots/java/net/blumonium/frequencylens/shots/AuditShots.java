@@ -269,7 +269,8 @@ final class AuditShots {
                     largerHatches(blocks);
                 }
                 energy(IO.IN, Long.MAX_VALUE);
-                expect("with energy", ask(), text -> text.contains("is running"));
+                expect("with energy", ask(), text -> id.equals("data_bank") ? text.contains("It holds no research")
+                        && !text.contains("energy") : text.contains("is running"));
             }
             case "network_switch" -> expect("no computers", ask(), text -> text.contains("No computation is coming in"));
             case "high_performance_computation_array" -> {
@@ -358,6 +359,9 @@ final class AuditShots {
                 expect("ingredients in order", ask(), text -> !text.contains("counted from the controller"));
                 fill(recipe, true);
                 expect("ingredients out of order", ask(), text -> text.contains("counted from the controller"));
+                controller.onStructureInvalid();
+                new DataHatchShots(level, controller, blocks, this::expect).check();
+                form();
             }
             case "distillation_tower" -> {
                 var tower = (com.gregtechceu.gtceu.common.machine.multiblock.electric.DistillationTowerMachine) controller;

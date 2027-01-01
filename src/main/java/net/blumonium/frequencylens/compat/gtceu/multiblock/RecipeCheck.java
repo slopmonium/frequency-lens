@@ -1,7 +1,6 @@
 package net.blumonium.frequencylens.compat.gtceu.multiblock;
 
 import com.gregtechceu.gtceu.api.GTValues;
-import com.gregtechceu.gtceu.api.capability.IDataAccessHatch;
 import com.gregtechceu.gtceu.api.capability.IEnergyContainer;
 import com.gregtechceu.gtceu.api.capability.recipe.CWURecipeCapability;
 import com.gregtechceu.gtceu.api.capability.recipe.EURecipeCapability;
@@ -11,7 +10,6 @@ import com.gregtechceu.gtceu.api.capability.recipe.ItemRecipeCapability;
 import com.gregtechceu.gtceu.api.capability.recipe.RecipeCapability;
 import com.gregtechceu.gtceu.api.machine.feature.IOverclockMachine;
 import com.gregtechceu.gtceu.api.machine.feature.multiblock.IMultiController;
-import com.gregtechceu.gtceu.api.machine.feature.multiblock.IMultiPart;
 import com.gregtechceu.gtceu.api.machine.multiblock.CoilWorkableElectricMultiblockMachine;
 import com.gregtechceu.gtceu.api.machine.multiblock.WorkableMultiblockMachine;
 import com.gregtechceu.gtceu.api.machine.steam.SteamEnergyRecipeHandler;
@@ -369,6 +367,9 @@ final class RecipeCheck {
         power(machine, recipe, problems);
         otherInputs(machine, recipe, started, problems);
         conditions(machine, recipe, problems);
+        if (!started) { // GregTech only asks before a recipe starts
+            DataHatches.refusing(machine, recipe, problems);
+        }
         rules.forRecipe(machine, recipe, problems);
         if (problems.isEmpty() && !started && !dynamoFull) { // GregTech's reason would only be the dynamo again
             verdict(machine, recipe, problems, machineProblems);
@@ -604,10 +605,9 @@ final class RecipeCheck {
         Map<Object, List<RecipeCondition<?>>> anyOf = new LinkedHashMap<>();
         for (RecipeCondition<?> condition : recipe.conditions) {
             if (condition instanceof ResearchCondition) {
-                if (!hasResearch(machine, recipe)) {
-                    problems.add(Problem.of(Component.translatable("frequencylens.machine.problem.research")));
-                }
-            } else if (condition.isOr()) {
+                continue; // it is the data hatches that turn a recipe down
+            }
+            if (condition.isOr()) {
                 anyOf.computeIfAbsent(condition.getType(), type -> new ArrayList<>()).add(condition);
             } else if (!condition.check(recipe, logic)) {
                 problems.add(Problem.of(Component.translatable("frequencylens.machine.problem.condition", describe(condition))));
@@ -627,15 +627,6 @@ final class RecipeCheck {
     private static Component describe(RecipeCondition<?> condition) {
         Component tooltip = condition.getTooltips();
         return tooltip == null ? Component.translatable("frequencylens.multiblock.something") : tooltip;
-    }
-
-    private static boolean hasResearch(WorkableMultiblockMachine machine, GTRecipe recipe) {
-        for (IMultiPart part : machine.getParts()) {
-            if (part instanceof IDataAccessHatch hatch && (hatch.isCreative() || hatch.isRecipeAvailable(recipe))) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /** Nothing found so far: pass on GregTech's own reason, or say the recipe should start. */

@@ -283,6 +283,10 @@ final class OwnLogic {
         List<Problem> problems = new ArrayList<>();
         steadyEnergy(machine, withMaintenance(machine, uses), problems);
         if (!(machine instanceof NetworkSwitchMachine network)) {
+            DataHatches.unconnected(machine, problems);
+            if (!DataHatches.holdsResearch(machine)) {
+                problems.add(problem("no_research"));
+            }
             return State.of(true, message("works", name), problems);
         }
         int computation = 0;
