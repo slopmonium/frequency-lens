@@ -11,6 +11,8 @@ import com.gregtechceu.gtceu.api.recipe.GTRecipeType;
 import com.gregtechceu.gtceu.common.data.GTMachines;
 import com.gregtechceu.gtceu.common.data.GTRecipeTypes;
 import com.gregtechceu.gtceu.common.data.machines.GTAEMachines;
+import com.gregtechceu.gtceu.common.data.machines.GTResearchMachines;
+import com.gregtechceu.gtceu.common.machine.multiblock.part.DataAccessHatchMachine;
 import com.gregtechceu.gtceu.common.machine.multiblock.part.ItemBusPartMachine;
 import com.gregtechceu.gtceu.data.recipe.builder.GTRecipeBuilder;
 import com.mojang.logging.LogUtils;
@@ -31,6 +33,7 @@ import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.fluids.FluidStack;
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 
 import java.util.ArrayList;
@@ -225,6 +228,7 @@ final class LineShots {
                 .chest(6));
         line("a multiblock", says("Maceration Tower [LMT] waits for", "There is enough in the", "moves the most it can"), line -> line.tower(false));
         line("a multiblock on an ME network", says("Maceration Tower", "ME network"), line -> line.tower(true));
+        line("a data hatch without a cable", says("Assembly Line [AL]", "Optical Data Reception Hatch isn't connected"), Line::assemblyLine);
         line("a line into an unloaded chunk", report -> says(busy).test(report) && report.notes().stream()
                 .anyMatch(note -> note.getString().contains("unloaded")), line -> {
             line.drawer(0, B, 2000).pipe(1).machine(2, press).push(2).chest(3);
@@ -244,6 +248,7 @@ final class LineShots {
         add(recipes, "b_to_c", GTRecipeTypes.COMPRESSOR_RECIPES, new ItemStack(B), 40, builder -> builder.outputItems(new ItemStack(C)));
         add(recipes, "d_to_a", GTRecipeTypes.COMPRESSOR_RECIPES, new ItemStack(D), 40, builder -> builder.outputItems(new ItemStack(A)));
         add(recipes, "bulk", GTRecipeTypes.MACERATOR_RECIPES, new ItemStack(BULK, 32), 40, builder -> builder.outputItems(new ItemStack(C)));
+        add(recipes, "assembled", GTRecipeTypes.ASSEMBLY_LINE_RECIPES, new ItemStack(B), 40, builder -> builder.outputItems(new ItemStack(C)));
         add(recipes, "dirty", GTRecipeTypes.CHEMICAL_BATH_RECIPES, new ItemStack(DIRTY), 100, builder ->
                 builder.inputFluids(new FluidStack(Fluids.WATER, 1000)).outputItems(new ItemStack(C)));
         level.getRecipeManager().replaceRecipes(recipes);
@@ -460,14 +465,27 @@ final class LineShots {
             LineMultiblock tower = rig.multiblock(at(3, 5, 0), "large_maceration_tower", GTValues.MV, part -> network
                     && part instanceof ItemBusPartMachine bus && bus.getInventory().getHandlerIO() == IO.IN ? GTAEMachines.ITEM_IMPORT_BUS_ME
                     : null);
-            click = tower.controller;
+            return connect(tower, network ? null : BULK);
+        }
+
+        /** An Assembly Line whose optical data hatch leads nowhere. That stops recipes without research too. */
+        Line assemblyLine() {
+            LineMultiblock line = rig.multiblock(at(3, 5, 0), "assembly_line", GTValues.LuV, part -> part instanceof DataAccessHatchMachine
+                    ? GTResearchMachines.DATA_HATCH_RECEIVER : null);
+            culprit = line.controller;
+            return connect(line, B);
+        }
+
+        /** Puts a chest at the output of a multiblock, and a drawer with {@code input} in front of it. */
+        private Line connect(LineMultiblock multiblock, @Nullable Item input) {
+            click = multiblock.controller;
             BlockPos out = at(9, 5, -4);
             rig.chest(out, null);
-            rig.connect(LineRig.ITEMS, tower.items(IO.OUT), List.of(new LineRig.Face(out, Direction.SOUTH)));
-            if (!network) {
+            rig.connect(LineRig.ITEMS, multiblock.items(IO.OUT), List.of(new LineRig.Face(out, Direction.SOUTH)));
+            if (input != null) {
                 BlockPos in = at(1, 5, -4);
-                rig.drawer(in, new ItemStack(BULK, 2000));
-                rig.connect(LineRig.ITEMS, List.of(new LineRig.Face(in, Direction.SOUTH)), tower.items(IO.IN));
+                rig.drawer(in, new ItemStack(input, 2000));
+                rig.connect(LineRig.ITEMS, List.of(new LineRig.Face(in, Direction.SOUTH)), multiblock.items(IO.IN));
             }
             rig.layPipes();
             return this;

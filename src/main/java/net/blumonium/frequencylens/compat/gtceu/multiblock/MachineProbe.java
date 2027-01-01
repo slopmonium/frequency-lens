@@ -286,8 +286,19 @@ final class MachineProbe implements LineMachine {
             idle = Idle.POWERLESS;
             return;
         }
-        MachineReport.RecipeMatch next = recipes.nextRun(machine, recipe);
-        reason = next.problems().isEmpty() ? Component.translatable("frequencylens.line.reason.ready") : next.problems().get(0).text();
+        reason = whyIdle(recipe);
+    }
+
+    /** What else stops a machine that has the ingredients, room and power for a recipe. */
+    private Component whyIdle(GTRecipe next) {
+        List<MachineReport.Problem> problems = new ArrayList<>();
+        if (machine instanceof WorkableMultiblockMachine multiblock) {
+            MachineRules.always(multiblock, problems);
+        }
+        if (problems.isEmpty()) {
+            problems.addAll(recipes.nextRun(machine, next).problems());
+        }
+        return problems.isEmpty() ? Component.translatable("frequencylens.line.reason.ready") : problems.get(0).text();
     }
 
     private void guess(List<GTRecipe> closest) {
@@ -305,7 +316,7 @@ final class MachineProbe implements LineMachine {
         for (GTRecipe option : options) {
             List<Need> lacks = RecipeCheck.missing(machine, option);
             if (lacks.isEmpty()) {
-                reason = Component.translatable("frequencylens.line.reason.ready");
+                reason = whyIdle(option);
                 return;
             }
             // Rather an ingredient than the mould or circuit that goes with it.
